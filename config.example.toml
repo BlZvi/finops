@@ -1,0 +1,118 @@
+# FinOps Dashboard Configuration
+# Copy this file to config.toml and customize
+
+# ============================================
+# AWS Profiles & Regions
+# ============================================
+# Specify which AWS CLI profiles to use
+profiles = ["default", "production", "staging"]
+
+# Regions to check for EC2/resources (leave empty for all regions)
+regions = ["us-east-1", "us-west-2", "eu-west-1"]
+
+# Combine profiles from the same AWS account into single rows
+combine = false
+
+# ============================================
+# Cost Filtering
+# ============================================
+# Time range in days (0 = current month)
+time_range = 30
+
+# Filter by cost allocation tags (Key=Value format)
+tag = ["Environment=Production", "Team=DevOps"]
+
+# ============================================
+# Report Mode
+# ============================================
+# Show 6-month cost trend with bar charts
+trend = false
+
+# Run FinOps audit (untagged resources, stopped instances, etc.)
+audit = false
+
+# ============================================
+# Export Settings
+# ============================================
+# Report file name (without extension)
+report_name = "finops_report"
+
+# Report formats: csv, json, pdf
+report_type = ["csv", "pdf"]
+
+# Output directory for local files
+dir = "./reports"
+
+# ============================================
+# S3 Export (optional)
+# ============================================
+# S3 bucket for report upload
+s3_bucket = "my-finops-reports"
+
+# S3 key prefix/folder
+s3_prefix = "reports/2024"
+
+# AWS profile for S3 uploads
+s3_profile = "production"
+
+# ============================================
+# Slack Export (optional)
+# ============================================
+# Slack channel for notifications (requires SLACK_BOT_TOKEN env var)
+slack = "#finops-reports"
+
+# ============================================
+# Cloud Provider
+# ============================================
+# Cloud provider: aws, azure, gcp, or "all" for multi-cloud
+cloud = "aws"
+
+# ============================================
+# Cross-Account Access (AWS)
+# ============================================
+# Role ARNs for cross-account access
+role_arns = [
+    "arn:aws:iam::111111111111:role/FinOpsReadOnly",
+    "arn:aws:iam::222222222222:role/FinOpsReadOnly",
+]
+
+# Web Identity token file (for K8s/EKS workload identity)
+# web_identity_token_file = "/var/run/secrets/eks.amazonaws.com/serviceaccount/token"
+
+# ============================================
+# Audit Settings
+# ============================================
+# Tags that should be present on all resources
+required_tags = ["Name", "Environment", "Owner", "CostCenter"]
+
+# ============================================
+# Azure Settings (when cloud = "azure" or "all")
+# ============================================
+# azure_subscription_id = "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+# azure_tenant_id = "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+
+# ============================================
+# GCP Settings (when cloud = "gcp" or "all")
+# ============================================
+# gcp_project_id = "my-project-id"
+
+# ============================================
+# Multi-Cloud Example (when cloud = "all")
+# ============================================
+# When cloud = "all", configure all providers you want to aggregate:
+#
+# AWS:
+#   profiles = ["default", "production"]
+#   regions = ["us-east-1", "eu-west-1"]
+#
+# Azure:
+#   azure_subscription_id = "..."
+#   azure_tenant_id = "..."  (optional if using CLI auth)
+#
+# GCP:
+#   gcp_project_id = "..."
+#
+# The dashboard will fetch data from all configured clouds and show:
+# - Combined cost totals
+# - Per-cloud MoM (Month-over-Month) changes
+# - Aggregated audit findings

@@ -1,0 +1,143 @@
+// Package config handles configuration loading from TOML, YAML, and JSON files.
+package config
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/pelletier/go-toml/v2"
+	"gopkg.in/yaml.v3"
+)
+
+// Config holds all configuration options.
+// Can be loaded from TOML, YAML, or JSON files.
+type Config struct {
+	// Profile/account selection
+	Profiles []string `toml:"profiles" yaml:"profiles" json:"profiles"`
+	Regions  []string `toml:"regions" yaml:"regions" json:"regions"`
+	Combine  bool     `toml:"combine" yaml:"combine" json:"combine"`
+
+	// Filtering
+	TimeRange int      `toml:"time_range" yaml:"time_range" json:"time_range"`
+	Tags      []string `toml:"tag" yaml:"tag" json:"tag"` // Key=Value format
+
+	// Mode
+	Trend bool `toml:"trend" yaml:"trend" json:"trend"`
+	Audit bool `toml:"audit" yaml:"audit" json:"audit"`
+
+	// Export
+	ReportName string   `toml:"report_name" yaml:"report_name" json:"report_name"`
+	ReportType []string `toml:"report_type" yaml:"report_type" json:"report_type"` // csv, json, pdf
+	Dir        string   `toml:"dir" yaml:"dir" json:"dir"`
+
+	// S3 export
+	S3Bucket  string `toml:"s3_bucket" yaml:"s3_bucket" json:"s3_bucket"`
+	S3Prefix  string `toml:"s3_prefix" yaml:"s3_prefix" json:"s3_prefix"`
+	S3Profile string `toml:"s3_profile" yaml:"s3_profile" json:"s3_profile"`
+
+	// Slack
+	SlackChannel string `toml:"slack" yaml:"slack" json:"slack"`
+
+	// Multi-cloud / Auth
+	Cloud    string   `toml:"cloud" yaml:"cloud" json:"cloud"` // aws, azure, gcp
+	RoleARNs []string `toml:"role_arns" yaml:"role_arns" json:"role_arns"`
+
+	// Web Identity (for K8s/EKS)
+	WebIdentityTokenFile string `toml:"web_identity_token_file" yaml:"web_identity_token_file" json:"web_identity_token_file"`
+
+	// Audit options
+	RequiredTags []string `toml:"required_tags" yaml:"required_tags" json:"required_tags"`
+
+	// Azure-specific
+	AzureSubscriptionID string `toml:"azure_subscription_id" yaml:"azure_subscription_id" json:"azure_subscription_id"`
+	AzureTenantID       string `toml:"azure_tenant_id" yaml:"azure_tenant_id" json:"azure_tenant_id"`
+
+	// GCP-specific
+	GCPProjectID string `toml:"gcp_project_id" yaml:"gcp_project_id" json:"gcp_project_id"`
+}
+
+// LoadConfig loads configuration from a file (TOML, YAML, or JSON).
+func LoadConfig(path string) (*Config, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read config file: %w", err)
+	}
+
+	ext := strings.ToLower(filepath.Ext(path))
+	cfg := &Config{}
+
+	switch ext {
+	case ".toml":
+		if err := toml.Unmarshal(data, cfg); err != nil {
+			return nil, fmt.Errorf("failed to parse TOML: %w", err)
+		}
+	case ".yaml", ".yml":
+		if err := yaml.Unmarshal(data, cfg); err != nil {
+			return nil, fmt.Errorf("failed to parse YAML: %w", err)
+		}
+	case ".json":
+		if err := json.Unmarshal(data, cfg); err != nil {
+			return nil, fmt.Errorf("failed to parse JSON: %w", err)
+		}
+	default:
+		return nil, fmt.Errorf("unsupported config file format: %s (use .toml, .yaml, .yml, or .json)", ext)
+	}
+
+	// Apply defaults
+	cfg.applyDefaults()
+
+	return cfg, nil
+}
+
+// applyDefaults sets default values for unset fields.
+func (c *Config) applyDefaults() {
+	if c.Cloud == "" {
+		c.Cloud = "aws"
+	}
+	if len(c.ReportType) == 0 {
+		c.ReportType = []string{"csv"}
+	}
+	if c.Dir == "" {
+		c.Dir = "."
+	}
+	if len(c.RequiredTags) == 0 {
+		c.RequiredTags = []string{"Name", "Environment", "Owner"}
+	}
+}
+
+// ParseTags converts []string{"Key=Value"} to map[string]string.
+func (c *Config) ParseTags() map[string]string {
+	result := make(map[string]string)
+	for _, t := range c.Tags {
+		parts := strings.SplitN(t, "=", 2)
+		if len(parts) == 2 {
+			result[parts[0]] = parts[1]
+		}
+	}
+	return result
+}
+
+// HasS3Export returns true if S3 export is configured.
+func (c *Config) HasS3Export() bool {
+	return c.S3Bucket != "" && c.S3Profile != ""
+}
+
+// HasSlackExport returns true if Slack export is configured.
+func (c *Config) HasSlackExport() bool {
+	return c.SlackChannel != ""
+}
+
+// Validate checks the configuration for errors.
+func (c *Config) Validate() error {
+	if c.S3Bucket != "" && c.S3Profile == "" {
+		return fmt.Errorf("s3_profile is required when s3_bucket is specified")
+	}
+	validClouds := map[string]bool{"aws": true, "azure": true, "gcp": true, "all": true}
+	if !validClouds[c.Cloud] {
+		return fmt.Errorf("invalid cloud provider: %s (use aws, azure, gcp, or all)", c.Cloud)
+	}
+	return nil
+}
