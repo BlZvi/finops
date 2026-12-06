@@ -14,6 +14,7 @@ func TestMissingParamErrors(t *testing.T) {
 		{"aws", "assume_role", "connection c: method assume_role requires role_arn"},
 		{"aws", "role_chain", "connection c: method role_chain requires role_arns"},
 		{"aws", "web_identity", "connection c: method web_identity requires role_arn"},
+		{"aws", "gcp_federation", "connection c: method gcp_federation requires role_arn"},
 		{"azure", "client_secret", "connection c: method client_secret requires tenant_id"},
 		{"azure", "client_certificate", "connection c: method client_certificate requires tenant_id"},
 		{"azure", "federated_aws", "connection c: method federated_aws requires tenant_id"},
@@ -43,5 +44,16 @@ func TestSecretResolution(t *testing.T) {
 	_, err = SpecFile{Cloud: "azure", Name: "n", Method: "client_secret", Secret: map[string]string{"client_secret": "literal"}}.Resolve()
 	if err == nil || err.Error() != "secret values must use env: or file:" {
 		t.Fatal(err)
+	}
+}
+
+func TestWriteConnectionCannotBePinnedToWorker(t *testing.T) {
+	_, err := SpecFile{Cloud: "aws", Name: "w", Method: "default_chain", Mode: "write", Worker: "eu"}.Resolve()
+	if err == nil {
+		t.Fatal("write connection with worker accepted")
+	}
+	s, err := SpecFile{Cloud: "aws", Name: "r", Method: "default_chain", Worker: "eu"}.Resolve()
+	if err != nil || s.Worker != "eu" {
+		t.Fatal(s, err)
 	}
 }

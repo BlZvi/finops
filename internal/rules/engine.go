@@ -2,6 +2,7 @@ package rules
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 
@@ -107,7 +108,18 @@ func (e *Engine) Apply(ctx context.Context, rule store.Rule) ([]PlanRow, error) 
 	return e.reconcile(ctx, rule)
 }
 
+// ErrLocked means another instance is already reconciling this rule.
+var ErrLocked = errors.New("rule is being reconciled by another instance")
+
 func (e *Engine) reconcile(ctx context.Context, rule store.Rule) ([]PlanRow, error) {
+	unlock, ok, err := e.Store.TryLock(ctx, "rule:"+rule.Name)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, fmt.Errorf("%s: %w", rule.Name, ErrLocked)
+	}
+	defer unlock()
 	par, err := ParseParams(rule)
 	if err != nil {
 		return nil, err
@@ -299,7 +311,7 @@ func (e *Engine) Reconcile(ctx context.Context) {
 			}
 			continue
 		}
-		if _, err := e.reconcile(ctx, r); err != nil {
+		if _, err := e.reconcile(ctx, r); err != nil && !errors.Is(err, ErrLocked) {
 			log.Printf("rules: reconcile %s: %v", r.Name, err)
 		}
 	}
@@ -322,7 +334,7 @@ func (e *Engine) ScheduleReports(ctx context.Context, c *cron.Cron) error {
 		}
 		name := r.Name
 		if _, err := c.AddFunc(par.Schedule, func() {
-			if _, err := e.RunReport(ctx, name); err != nil {
+			if _, err := e.RunReport(ctx, name); err != nil && !errors.Is(err, ErrLocked) {
 				log.Printf("rules: report %s: %v", name, err)
 			}
 		}); err != nil {

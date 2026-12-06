@@ -15,14 +15,15 @@ type Connection struct {
 	ID, Cloud, Name, Method, Mode string
 	Spec                          json.RawMessage
 	Secret                        string
+	Worker                        string // "" = default instance
 	Discover, Enabled             bool
 }
 
-const connCols = `id, cloud, name, method, mode, spec, coalesce(secret,''), discover, enabled`
+const connCols = `id, cloud, name, method, mode, spec, coalesce(secret,''), coalesce(worker,''), discover, enabled`
 
 func scanConn(r pgx.Row) (Connection, error) {
 	var c Connection
-	err := r.Scan(&c.ID, &c.Cloud, &c.Name, &c.Method, &c.Mode, &c.Spec, &c.Secret, &c.Discover, &c.Enabled)
+	err := r.Scan(&c.ID, &c.Cloud, &c.Name, &c.Method, &c.Mode, &c.Spec, &c.Secret, &c.Worker, &c.Discover, &c.Enabled)
 	if err == pgx.ErrNoRows {
 		err = ErrNotFound
 	}
@@ -31,10 +32,10 @@ func scanConn(r pgx.Row) (Connection, error) {
 
 // UpsertConnection inserts or updates by name.
 func (s *Store) UpsertConnection(ctx context.Context, c Connection) error {
-	_, err := s.Pool.Exec(ctx, `INSERT INTO connections (id,cloud,name,method,mode,spec,secret,discover,enabled)
-		VALUES ($1,$2,$3,$4,$5,$6,NULLIF($7,''),$8,$9)
-		ON CONFLICT (name) DO UPDATE SET cloud=$2, method=$4, mode=$5, spec=$6, secret=NULLIF($7,''), discover=$8, enabled=$9`,
-		c.ID, c.Cloud, c.Name, c.Method, c.Mode, c.Spec, c.Secret, c.Discover, c.Enabled)
+	_, err := s.Pool.Exec(ctx, `INSERT INTO connections (id,cloud,name,method,mode,spec,secret,worker,discover,enabled)
+		VALUES ($1,$2,$3,$4,$5,$6,NULLIF($7,''),NULLIF($8,''),$9,$10)
+		ON CONFLICT (name) DO UPDATE SET cloud=$2, method=$4, mode=$5, spec=$6, secret=NULLIF($7,''), worker=NULLIF($8,''), discover=$9, enabled=$10`,
+		c.ID, c.Cloud, c.Name, c.Method, c.Mode, c.Spec, c.Secret, c.Worker, c.Discover, c.Enabled)
 	return err
 }
 
@@ -310,6 +311,7 @@ func (s *Store) DeleteRule(ctx context.Context, name string) error {
 // Application is a rule application record.
 type Application struct {
 	RuleID, Cloud, AccountID, ExternalID, Status, Error string
+	AppliedAt                                           time.Time
 }
 
 // SaveApplication upserts an application.
@@ -323,7 +325,7 @@ func (s *Store) SaveApplication(ctx context.Context, a Application) error {
 
 // ListApplications lists applications for a rule.
 func (s *Store) ListApplications(ctx context.Context, ruleID string) ([]Application, error) {
-	rows, err := s.Pool.Query(ctx, `SELECT rule_id,cloud,account_id,external_id,status,coalesce(error,'')
+	rows, err := s.Pool.Query(ctx, `SELECT rule_id,cloud,account_id,external_id,status,coalesce(error,''),applied_at
 		FROM rule_applications WHERE rule_id=$1`, ruleID)
 	if err != nil {
 		return nil, err
@@ -332,7 +334,7 @@ func (s *Store) ListApplications(ctx context.Context, ruleID string) ([]Applicat
 	var out []Application
 	for rows.Next() {
 		var a Application
-		if err := rows.Scan(&a.RuleID, &a.Cloud, &a.AccountID, &a.ExternalID, &a.Status, &a.Error); err != nil {
+		if err := rows.Scan(&a.RuleID, &a.Cloud, &a.AccountID, &a.ExternalID, &a.Status, &a.Error, &a.AppliedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, a)

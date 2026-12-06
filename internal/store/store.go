@@ -23,8 +23,15 @@ const (
 	AIDatabaseURLEnv = "FINOPS_AI_DATABASE_URL"
 )
 
-// Store wraps a pgx pool.
-type Store struct{ Pool *pgxpool.Pool }
+// lockPoolSize bounds concurrently held advisory locks (each holds one session). It is a
+// separate pool so held locks can never starve the work pool and deadlock a sync.
+const lockPoolSize = 32
+
+// Store wraps a pgx pool for queries and a second one dedicated to advisory locks.
+type Store struct {
+	Pool  *pgxpool.Pool
+	locks *pgxpool.Pool
+}
 
 // Open connects using FINOPS_DATABASE_URL.
 func Open(ctx context.Context) (*Store, error) { return OpenEnv(ctx, DatabaseURLEnv) }
@@ -43,11 +50,25 @@ func OpenEnv(ctx context.Context, env string) (*Store, error) {
 		pool.Close()
 		return nil, err
 	}
-	return &Store{Pool: pool}, nil
+	lcfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		pool.Close()
+		return nil, err
+	}
+	lcfg.MaxConns, lcfg.MinConns = lockPoolSize, 0
+	locks, err := pgxpool.NewWithConfig(ctx, lcfg)
+	if err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return &Store{Pool: pool, locks: locks}, nil
 }
 
-// Close releases the pool.
-func (s *Store) Close() { s.Pool.Close() }
+// Close releases both pools.
+func (s *Store) Close() {
+	s.locks.Close()
+	s.Pool.Close()
+}
 
 // Migrate applies embedded migrations.
 func (s *Store) Migrate(ctx context.Context) error {

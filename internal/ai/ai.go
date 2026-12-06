@@ -16,6 +16,7 @@ type Message struct {
 	Text       string
 	ToolCalls  []ToolCall // assistant
 	ToolCallID string     // tool result
+	ToolName   string     // tool result: name of the tool that produced it
 }
 
 // ToolCall is a model-requested tool invocation.
@@ -23,6 +24,8 @@ type ToolCall struct {
 	ID   string
 	Name string
 	Args json.RawMessage
+	// Signature is opaque provider state that must be echoed back with the call (Gemini thought signatures).
+	Signature []byte
 }
 
 // Tool describes a callable tool (JSON-schema parameters).
@@ -108,7 +111,7 @@ func Ask(ctx context.Context, m Model, ex Executor, system, question string) (*R
 				}
 			}
 			res.Log = append(res.Log, entry)
-			msgs = append(msgs, Message{Role: "tool", ToolCallID: tc.ID, Text: out})
+			msgs = append(msgs, Message{Role: "tool", ToolCallID: tc.ID, ToolName: tc.Name, Text: out})
 		}
 	}
 }

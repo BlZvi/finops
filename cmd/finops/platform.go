@@ -92,10 +92,11 @@ func connectionsCmd() *cobra.Command {
 		params, secrets           []string
 		discover                  bool
 		regions                   []string
+		worker                    string
 	}
 	addC := &cobra.Command{Use: "add", Short: "Add or update a connection", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
 		f := connect.SpecFile{Cloud: add.cloud, Name: add.name, Method: add.method, Mode: add.mode, Discover: add.discover,
-			Regions: add.regions, Params: map[string]string{}, Secret: map[string]string{}}
+			Regions: add.regions, Worker: add.worker, Params: map[string]string{}, Secret: map[string]string{}}
 		for _, p := range add.params {
 			k, v, ok := strings.Cut(p, "=")
 			if !ok {
@@ -120,6 +121,7 @@ func connectionsCmd() *cobra.Command {
 	addC.Flags().StringArrayVar(&add.secrets, "secret", nil, "key=env:VAR|file:/path (repeatable)")
 	addC.Flags().BoolVar(&add.discover, "discover", false, "discover accounts/subscriptions/projects")
 	addC.Flags().StringSliceVar(&add.regions, "regions", nil, "regions")
+	addC.Flags().StringVar(&add.worker, "worker", "", "run this read connection on `finops serve --worker NAME` instead of the default instance")
 	_ = addC.MarkFlagRequired("cloud")
 	_ = addC.MarkFlagRequired("name")
 	_ = addC.MarkFlagRequired("method")
@@ -290,7 +292,7 @@ func loadNotifier(ctx context.Context, st *store.Store) *notify.Notifier {
 }
 
 func syncCmd() *cobra.Command {
-	var conn string
+	var conn, worker string
 	var days int
 	c := &cobra.Command{Use: "sync", Short: "Collect costs, budgets and anomalies into the store", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
 		cfg, err := loadPlatformConfig()
@@ -305,16 +307,19 @@ func syncCmd() *cobra.Command {
 		}
 		defer st.Close()
 		opts := collectorOptions(cfg, loadNotifier(ctx, st))
-		opts.Connection, opts.Days = conn, days
+		opts.Connection, opts.Days, opts.Worker = conn, days, worker
 		if err := collector.Run(ctx, st, opts); err != nil {
 			return err
 		}
-		if err := collector.SyncWriteAccounts(ctx, st); err != nil {
-			pterm.Warning.Printfln("write connections: %v", err)
+		if worker == "" && conn == "" {
+			if err := collector.SyncWriteAccounts(ctx, st); err != nil {
+				pterm.Warning.Printfln("write connections: %v", err)
+			}
 		}
 		return printSyncRuns(ctx, st)
 	}}
-	c.Flags().StringVar(&conn, "connection", "", "only this connection")
+	c.Flags().StringVar(&conn, "connection", "", "only this connection (any worker)")
+	c.Flags().StringVar(&worker, "worker", "", "only connections pinned to this worker (default: unpinned ones)")
 	c.Flags().IntVar(&days, "days", 90, "days to (re)collect")
 	return c
 }
@@ -340,8 +345,8 @@ func printSyncRuns(ctx context.Context, st *store.Store) error {
 }
 
 func serveCmd() *cobra.Command {
-	var addr string
-	c := &cobra.Command{Use: "serve", Short: "Run scheduled sync, rule reconciliation and report exports", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
+	var addr, worker string
+	c := &cobra.Command{Use: "serve", Short: "Run scheduled sync, rule reconciliation and report exports (--worker: sync only)", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
 		cfg, err := loadPlatformConfig()
 		if err != nil {
 			return err
@@ -356,11 +361,17 @@ func serveCmd() *cobra.Command {
 		n := loadNotifier(ctx, st)
 		eng := &rules.Engine{Store: st, Notifier: n}
 
+		// A worker only syncs the read connections pinned to it. The default instance also
+		// registers write accounts, reconciles rules and runs report exports.
 		cycle := func() {
 			opts := collectorOptions(cfg, n)
 			opts.Days = 0
+			opts.Worker = worker
 			if err := collector.Run(ctx, st, opts); err != nil {
 				log.Printf("sync: %v", err)
+			}
+			if worker != "" {
+				return
 			}
 			if err := collector.SyncWriteAccounts(ctx, st); err != nil {
 				log.Printf("write connections: %v", err)
@@ -371,8 +382,10 @@ func serveCmd() *cobra.Command {
 		if _, err := cr.AddFunc(cfg.SyncSchedule, cycle); err != nil {
 			return fmt.Errorf("sync_schedule %q: %w", cfg.SyncSchedule, err)
 		}
-		if err := eng.ScheduleReports(ctx, cr); err != nil {
-			return err
+		if worker == "" {
+			if err := eng.ScheduleReports(ctx, cr); err != nil {
+				return err
+			}
 		}
 		cr.Start()
 		defer cr.Stop()
@@ -398,13 +411,18 @@ func serveCmd() *cobra.Command {
 		}()
 		// first cycle at startup so a fresh deployment has data
 		go cycle()
-		log.Printf("serve: sync schedule %q, health on %s", cfg.SyncSchedule, addr)
+		role := "default instance"
+		if worker != "" {
+			role = "worker " + worker
+		}
+		log.Printf("serve: %s, sync schedule %q, health on %s", role, cfg.SyncSchedule, addr)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			return err
 		}
 		return nil
 	}}
 	c.Flags().StringVar(&addr, "addr", ":8080", "health endpoint address")
+	c.Flags().StringVar(&worker, "worker", "", "run as a sync-only worker for connections pinned to NAME")
 	return c
 }
 
@@ -608,17 +626,29 @@ func aiCmd() *cobra.Command {
 		if model == "" {
 			return fmt.Errorf("ai.model not configured (or pass --model)")
 		}
+		ctx, cancel := sigContext()
+		defer cancel()
 		var m ai.Model
 		switch cfg.AI.Provider {
 		case "openai":
 			m = ai.NewOpenAI(cfg.AI.BaseURL, model, os.Getenv("OPENAI_API_KEY"))
 		case "anthropic":
 			m = ai.NewAnthropic(model, os.Getenv("ANTHROPIC_API_KEY"))
+		case "vertex_anthropic":
+			vm, err := ai.NewAnthropicVertex(ctx, cfg.AI.Location, cfg.AI.Project, model)
+			if err != nil {
+				return err
+			}
+			m = vm
+		case "vertex_gemini":
+			vm, err := ai.NewGeminiVertex(ctx, cfg.AI.Location, cfg.AI.Project, model)
+			if err != nil {
+				return err
+			}
+			m = vm
 		default:
-			return fmt.Errorf("ai.provider must be openai or anthropic, got %q", cfg.AI.Provider)
+			return fmt.Errorf("ai.provider must be openai, anthropic, vertex_anthropic or vertex_gemini, got %q", cfg.AI.Provider)
 		}
-		ctx, cancel := sigContext()
-		defer cancel()
 		ro, err := store.OpenEnv(ctx, store.AIDatabaseURLEnv)
 		if err != nil {
 			return err

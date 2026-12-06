@@ -7,6 +7,7 @@ import (
 
 	anthropic "github.com/anthropics/anthropic-sdk-go"
 	aoption "github.com/anthropics/anthropic-sdk-go/option"
+	"github.com/anthropics/anthropic-sdk-go/vertex"
 	openai "github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 	"github.com/openai/openai-go/shared"
@@ -75,14 +76,31 @@ func (m *OpenAIModel) Chat(ctx context.Context, msgs []Message, tools []Tool) (R
 type AnthropicModel struct {
 	client anthropic.Client
 	model  string
+	label  string
 }
 
 // NewAnthropic builds a client.
 func NewAnthropic(model, apiKey string) *AnthropicModel {
-	return &AnthropicModel{client: anthropic.NewClient(aoption.WithAPIKey(apiKey)), model: model}
+	return &AnthropicModel{client: anthropic.NewClient(aoption.WithAPIKey(apiKey)), model: model, label: "anthropic:" + model}
 }
 
-func (m *AnthropicModel) Name() string { return "anthropic:" + m.model }
+// NewAnthropicVertex builds a Claude-on-Vertex client authenticated with Application Default
+// Credentials (the VM/pod service account on GCP; no API key). model is a Vertex model ID such as
+// "claude-sonnet-4-5@20250929".
+func NewAnthropicVertex(ctx context.Context, region, project, model string) (m *AnthropicModel, err error) {
+	if region == "" || project == "" {
+		return nil, fmt.Errorf("vertex requires ai.location and ai.project")
+	}
+	defer func() { // vertex.WithGoogleAuth panics when ADC is missing
+		if r := recover(); r != nil {
+			err = fmt.Errorf("vertex auth: %v", r)
+		}
+	}()
+	c := anthropic.NewClient(vertex.WithGoogleAuth(ctx, region, project))
+	return &AnthropicModel{client: c, model: model, label: "vertex-anthropic:" + model}, nil
+}
+
+func (m *AnthropicModel) Name() string { return m.label }
 
 func (m *AnthropicModel) Chat(ctx context.Context, msgs []Message, tools []Tool) (Reply, error) {
 	var system []anthropic.TextBlockParam

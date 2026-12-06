@@ -117,6 +117,27 @@ func baseAWSConfig(ctx context.Context, s Spec, resolve Resolver, depth int) (aw
 			}
 		}
 		return cfg, nil
+	case "gcp_federation":
+		// Assume an AWS role with a Google ID token minted by the VM/pod service account
+		// (metadata server, or impersonation of `service_account` if set).
+		if err := s.require("role_arn"); err != nil {
+			return aws.Config{}, err
+		}
+		cfg, err := loadAWS(ctx, s)
+		if err != nil {
+			return cfg, err
+		}
+		aud := s.param("audience")
+		if aud == "" {
+			aud = "sts.amazonaws.com"
+		}
+		ts, err := googleIDTokenSource(ctx, aud, s.param("service_account"))
+		if err != nil {
+			return aws.Config{}, fmt.Errorf("connection %s: %w", s.Name, err)
+		}
+		prov := stscreds.NewWebIdentityRoleProvider(sts.NewFromConfig(cfg), s.param("role_arn"), idTokenRetriever{ts})
+		cfg.Credentials = aws.NewCredentialsCache(prov)
+		return cfg, nil
 	case "web_identity":
 		if err := s.require("role_arn", "token_file"); err != nil {
 			return aws.Config{}, err

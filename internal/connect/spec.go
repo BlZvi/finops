@@ -25,6 +25,7 @@ type Spec struct {
 	Secret   map[string]string
 	Discover bool
 	Regions  []string
+	Worker   string // run on this `finops serve --worker` instance; "" = default instance
 }
 
 // SpecFile is the config-file form of a Spec. Secret values must be env:VAR or file:/path.
@@ -37,6 +38,7 @@ type SpecFile struct {
 	Secret   map[string]string `toml:"secret" yaml:"secret" json:"secret"`
 	Discover bool              `toml:"discover" yaml:"discover" json:"discover"`
 	Regions  []string          `toml:"regions" yaml:"regions" json:"regions"`
+	Worker   string            `toml:"worker" yaml:"worker" json:"worker"`
 }
 
 // Resolver loads another connection by name (for `source`).
@@ -72,7 +74,7 @@ func (s Spec) requireSecret(keys ...string) error {
 // Resolve validates the file form and resolves env:/file: secret references.
 func (f SpecFile) Resolve() (Spec, error) {
 	s := Spec{Cloud: core.Cloud(f.Cloud), Name: f.Name, Method: f.Method, Mode: f.Mode,
-		Params: f.Params, Discover: f.Discover, Regions: f.Regions, Secret: map[string]string{}}
+		Params: f.Params, Discover: f.Discover, Regions: f.Regions, Worker: f.Worker, Secret: map[string]string{}}
 	if s.Mode == "" {
 		s.Mode = "read"
 	}
@@ -86,6 +88,9 @@ func (f SpecFile) Resolve() (Spec, error) {
 	}
 	if s.Mode != "read" && s.Mode != "write" {
 		return s, fmt.Errorf("connection %s: invalid mode %q", s.Name, s.Mode)
+	}
+	if s.Mode == "write" && s.Worker != "" {
+		return s, fmt.Errorf("connection %s: write connections cannot set worker (rules run on the default instance)", s.Name)
 	}
 	for k, v := range f.Secret {
 		switch {
@@ -117,7 +122,7 @@ type storedSpec struct {
 func ToStore(s Spec) (store.Connection, error) {
 	spec, _ := json.Marshal(storedSpec{Params: s.Params, Regions: s.Regions})
 	c := store.Connection{ID: uuid.NewString(), Cloud: string(s.Cloud), Name: s.Name, Method: s.Method,
-		Mode: s.Mode, Spec: spec, Discover: s.Discover, Enabled: true}
+		Mode: s.Mode, Spec: spec, Worker: s.Worker, Discover: s.Discover, Enabled: true}
 	if len(s.Secret) > 0 {
 		b, _ := json.Marshal(s.Secret)
 		sealed, err := secrets.Seal(b)
@@ -136,7 +141,7 @@ func FromStore(c store.Connection) (Spec, error) {
 		return Spec{}, err
 	}
 	s := Spec{Cloud: core.Cloud(c.Cloud), Name: c.Name, Method: c.Method, Mode: c.Mode,
-		Params: ss.Params, Regions: ss.Regions, Discover: c.Discover, Secret: map[string]string{}}
+		Params: ss.Params, Regions: ss.Regions, Worker: c.Worker, Discover: c.Discover, Secret: map[string]string{}}
 	if s.Params == nil {
 		s.Params = map[string]string{}
 	}

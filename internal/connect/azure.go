@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strings"
 
-	"cloud.google.com/go/compute/metadata"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/managementgroups/armmanagementgroups"
@@ -113,8 +112,16 @@ func awsAssertion(ctx context.Context, s Spec) (string, error) {
 	return aws.ToString(out.WebIdentityToken), nil
 }
 
-func gcpAssertion(ctx context.Context, _ Spec) (string, error) {
-	return metadata.GetWithContext(ctx, "instance/service-accounts/default/identity?audience="+azureExchangeAudience)
+func gcpAssertion(ctx context.Context, s Spec) (string, error) {
+	ts, err := googleIDTokenSource(ctx, azureExchangeAudience, s.param("service_account"))
+	if err != nil {
+		return "", err
+	}
+	t, err := ts.Token()
+	if err != nil {
+		return "", err
+	}
+	return t.AccessToken, nil
 }
 
 func buildAzure(ctx context.Context, s Spec) (*Result, error) {

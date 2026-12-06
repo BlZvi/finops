@@ -126,9 +126,13 @@ cost_tag_keys = ["Environment", "Team", "Owner", "CostCenter"]
 sync_schedule = "0 */6 * * *"
 
 [ai]
-provider = "openai"            # openai | anthropic (keys: OPENAI_API_KEY / ANTHROPIC_API_KEY)
-base_url = "https://api.openai.com/v1"  # Azure OpenAI, Ollama, vLLM, LiteLLM also work
+provider = "openai"            # openai | anthropic | vertex_anthropic | vertex_gemini
+base_url = "https://api.openai.com/v1"  # openai only: Azure OpenAI, Ollama, vLLM, LiteLLM also work
 model = "gpt-4o"
+# Vertex (uses Application Default Credentials, e.g. the VM service account; no API key):
+#   provider = "vertex_gemini";    model = "gemini-2.5-pro"
+#   provider = "vertex_anthropic"; model = "claude-sonnet-4-5@20250929"
+#   project = "my-gcp-project"; location = "us-east5"
 
 [[notify]]
 name = "slack-finops"
@@ -171,6 +175,15 @@ external_id = "change-me-external-id"
 session_name = "finops"
 # source = "aws-profile"     # use another connection as base credentials
 # mfa_serial = "arn:aws:iam::222222222222:mfa/me"   # CLI only
+
+[[connections]]
+cloud = "aws"
+name = "aws-from-gcp"
+method = "gcp_federation"        # run on GCP: a Google ID token (VM/GKE service account) assumes the AWS role
+# worker = "gcp-eu"              # top-level key: pin to `finops serve --worker gcp-eu` (read connections only)
+[connections.params]
+role_arn = "arn:aws:iam::111111111111:role/FinOpsReader"
+# audience = "sts.amazonaws.com"; service_account = "finops@proj.iam.gserviceaccount.com"
 
 [[connections]]
 cloud = "aws"

@@ -22,7 +22,8 @@ import (
 
 // Options controls a sync.
 type Options struct {
-	Connection string    // restrict to one connection name
+	Connection string    // restrict to one connection name (runs it regardless of Worker)
+	Worker     string    // only connections pinned to this worker; "" = the default instance
 	Days       int       // window length; default Backfill
 	Backfill   int       // default 3
 	Thresholds []float64 // budget percent thresholds, default 80,100
@@ -54,16 +55,39 @@ func Run(ctx context.Context, st *store.Store, opts Options) error {
 	}
 	resolve := connect.StoreResolver(st)
 	for _, c := range conns {
-		if opts.Connection != "" && c.Name != opts.Connection {
+		if opts.Connection != "" {
+			if c.Name != opts.Connection {
+				continue
+			}
+		} else if c.Worker != opts.Worker {
+			continue
+		}
+		// One sync per connection at a time across all instances.
+		unlock, ok, err := st.TryLock(ctx, "sync:"+c.ID)
+		if err != nil {
+			log.Printf("collector: lock %s: %v", c.Name, err)
+			continue
+		}
+		if !ok {
+			log.Printf("collector: %s is being synced by another instance, skipping", c.Name)
 			continue
 		}
 		syncConnection(ctx, st, c, resolve, opts)
+		unlock()
 	}
 	return nil
 }
 
 // SyncWriteAccounts registers accounts of write connections (sets write_connection_id).
 func SyncWriteAccounts(ctx context.Context, st *store.Store) error {
+	unlock, ok, err := st.TryLock(ctx, "write-accounts")
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return nil
+	}
+	defer unlock()
 	conns, err := st.ListConnections(ctx, "write", true)
 	if err != nil {
 		return err
@@ -167,6 +191,15 @@ func syncAccount(ctx context.Context, st *store.Store, c store.Connection, a cor
 	from, today time.Time, opts Options) (int, []string, error) {
 	var notes []string
 	cloud := string(a.Cloud)
+	// An account reachable through two connections must not be written concurrently.
+	unlock, got, err := st.TryLock(ctx, "acct:"+cloud+"/"+a.ID)
+	if err != nil {
+		return 0, nil, err
+	}
+	if !got {
+		return 0, []string{fmt.Sprintf("%s: already being synced via another connection, skipped", a.ID)}, nil
+	}
+	defer unlock()
 	cc, ok := prov.(core.CostCollector)
 	if !ok {
 		return 0, nil, fmt.Errorf("provider does not collect costs")

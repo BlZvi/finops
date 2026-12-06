@@ -16,7 +16,9 @@ import (
 
 // AIConfig configures `finops ai`.
 type AIConfig struct {
-	Provider string `toml:"provider" yaml:"provider" json:"provider"` // openai | anthropic
+	Provider string `toml:"provider" yaml:"provider" json:"provider"` // openai | anthropic | vertex_anthropic | vertex_gemini
+	Project  string `toml:"project" yaml:"project" json:"project"`    // GCP project (vertex_*)
+	Location string `toml:"location" yaml:"location" json:"location"` // Vertex region, e.g. us-east5 (vertex_*)
 	BaseURL  string `toml:"base_url" yaml:"base_url" json:"base_url"`
 	Model    string `toml:"model" yaml:"model" json:"model"`
 }
