@@ -6,6 +6,7 @@
 # FINOPS_GRAFANA_DB_PASSWORD, FINOPS_AI_DB_PASSWORD.
 services:
   postgres:
+    restart: unless-stopped
     image: postgres:16
     environment:
       POSTGRES_DB: finops
@@ -13,13 +14,13 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
       FINOPS_GRAFANA_DB_PASSWORD: ${FINOPS_GRAFANA_DB_PASSWORD:?set FINOPS_GRAFANA_DB_PASSWORD}
       FINOPS_AI_DB_PASSWORD: ${FINOPS_AI_DB_PASSWORD:?set FINOPS_AI_DB_PASSWORD}
-    ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+    # No host port by default: only the compose network can reach Postgres.
+    # For local debugging add: -f docker-compose.expose-db.yml  (localhost only).
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./postgres/init.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U finops -d finops"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U finops -d finops"]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -33,30 +34,64 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      FINOPS_DATABASE_URL: postgres://finops:${POSTGRES_PASSWORD}@postgres:5432/finops?sslmode=disable
-      FINOPS_AI_DATABASE_URL: postgres://finops_ai:${FINOPS_AI_DB_PASSWORD}@postgres:5432/finops?sslmode=disable
+      FINOPS_DATABASE_URL: postgres://finops:${POSTGRES_PASSWORD}@postgres:5432/finops?sslmode=${FINOPS_DB_SSLMODE:-disable}
+      FINOPS_AI_DATABASE_URL: postgres://finops_ai:${FINOPS_AI_DB_PASSWORD}@postgres:5432/finops?sslmode=${FINOPS_DB_SSLMODE:-disable}
       FINOPS_MASTER_KEY: ${FINOPS_MASTER_KEY:?set FINOPS_MASTER_KEY}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       SLACK_BOT_TOKEN: ${SLACK_BOT_TOKEN:-}
+    # /healthz is on :8080. Bound to localhost; put a reverse proxy or firewall rule in front if
+    # a monitor outside the VM needs it.
     ports:
-      - "${FINOPS_PORT:-8080}:8080"
+      - "127.0.0.1:${FINOPS_PORT:-8080}:8080"
+    restart: unless-stopped
+    # 503 from /healthz = DB down, or a read connection has no successful sync within stale_after.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 5m
 
   grafana:
+    restart: unless-stopped
     image: grafana/grafana:latest
     depends_on:
       postgres:
         condition: service_healthy
     environment:
       FINOPS_GRAFANA_DB_PASSWORD: ${FINOPS_GRAFANA_DB_PASSWORD}
+      FINOPS_DB_HOST: ${FINOPS_DB_HOST:-postgres:5432}
+      FINOPS_DB_SSLMODE: ${FINOPS_DB_SSLMODE:-disable}
       GF_SERVER_ROOT_URL: ${GF_SERVER_ROOT_URL:-http://localhost:3000}
     ports:
-      - "3000:3000"
+      - "${GRAFANA_BIND:-127.0.0.1}:${GRAFANA_PORT:-3000}:3000"
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
       - grafanadata:/var/lib/grafana
 
+  # Optional scheduled dumps:  docker compose --profile backup up -d
+  # Dumps land in the `backups` volume (copy them off the VM). Back up FINOPS_MASTER_KEY separately.
+  backup:
+    profiles: ["backup"]
+    image: postgres:16
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGUSER: finops
+      PGDATABASE: finops
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
+    entrypoint: ["/bin/sh", "-c", "while true; do /backup/backup.sh || echo backup failed >&2; sleep $${BACKUP_INTERVAL_SECONDS}; done"]
+    volumes:
+      - ./backup:/backup:ro
+      - backups:/backups
+
 volumes:
   pgdata:
   grafanadata:
+  backups:

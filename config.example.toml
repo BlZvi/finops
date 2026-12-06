@@ -124,6 +124,16 @@ required_tags = ["Name", "Environment", "Owner", "CostCenter"]
 cost_tag_keys = ["Environment", "Team", "Owner", "CostCenter"]
 # Cron for `finops serve`: sync, then rule reconciliation
 sync_schedule = "0 */6 * * *"
+# Cost definition: "amortized" (default; reservations/savings plans spread over their term) or
+# "actual" (as billed). GCP is always net of credits. Changing it needs `finops sync --days 90`+ to rewrite history.
+cost_metric = "amortized"
+# AWS Cost Explorer bills $0.01 per request. Tag breakdowns and anomaly lookups run at most this often per account:
+slow_sync_interval = "24h"
+# Process-wide Cost Explorer request rate (all accounts share it). Negative = unlimited.
+ce_requests_per_second = 5
+# /healthz turns 503 and a sync.stale notification is sent when a read connection has no successful sync
+# for this long. Default: two sync intervals + 15 minutes.
+# stale_after = "13h"
 
 [ai]
 provider = "openai"            # openai | anthropic | vertex_anthropic | vertex_gemini

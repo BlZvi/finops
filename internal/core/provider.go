@@ -75,3 +75,9 @@ type CostCollector interface {
 type AnomalyLister interface {
 	GetAnomalies(ctx context.Context, accountID string, from, to time.Time) ([]Anomaly, error)
 }
+
+// TagGatedCollector is implemented by providers whose tag-breakdown passes are billable per request
+// and can therefore be skipped on most runs. withTags=false collects only the untagged cost rows.
+type TagGatedCollector interface {
+	CollectDailyTags(ctx context.Context, accountID string, from, to time.Time, withTags bool) ([]CostRow, error)
+}

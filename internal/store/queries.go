@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -127,13 +128,19 @@ func (s *Store) TouchAccount(ctx context.Context, cloud, id string) error {
 }
 
 // ReplaceCosts deletes rows with day >= from for the account, then copies the new ones, atomically.
-func (s *Store) ReplaceCosts(ctx context.Context, cloud, account string, from time.Time, rows []core.CostRow) error {
+// replaceTags=false leaves the existing tag-breakdown rows (usage_type 'tag:%') untouched, for
+// runs that skipped the tag passes; rows passed in with a tag usage_type are then ignored.
+func (s *Store) ReplaceCosts(ctx context.Context, cloud, account string, from time.Time, rows []core.CostRow, replaceTags bool) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `DELETE FROM cost_daily WHERE cloud=$1 AND account_id=$2 AND day >= $3`, cloud, account, from); err != nil {
+	del := `DELETE FROM cost_daily WHERE cloud=$1 AND account_id=$2 AND day >= $3`
+	if !replaceTags {
+		del += ` AND usage_type NOT LIKE 'tag:%'`
+	}
+	if _, err := tx.Exec(ctx, del, cloud, account, from); err != nil {
 		return err
 	}
 	// Collapse duplicate keys (same PK) by summing, so COPY cannot violate the PK.
@@ -146,6 +153,9 @@ func (s *Store) ReplaceCosts(ctx context.Context, cloud, account string, from ti
 	var order []key
 	for i := range rows {
 		r := rows[i]
+		if !replaceTags && strings.HasPrefix(r.UsageType, "tag:") {
+			continue
+		}
 		tj, _ := json.Marshal(r.Tags)
 		if r.Tags == nil {
 			tj = []byte("{}")
@@ -185,12 +195,13 @@ type SyncRun struct {
 	Status       string
 	Error        string
 	Rows         int
+	Billed       int // billed API requests made by this run
 }
 
 // InsertSyncRun records a run finished now.
 func (s *Store) InsertSyncRun(ctx context.Context, r SyncRun) error {
-	_, err := s.Pool.Exec(ctx, `INSERT INTO sync_runs (connection_id, started_at, finished_at, status, error, rows)
-		VALUES ($1,$2,now(),$3,NULLIF($4,''),$5)`, r.ConnectionID, r.Started, r.Status, r.Error, r.Rows)
+	_, err := s.Pool.Exec(ctx, `INSERT INTO sync_runs (connection_id, started_at, finished_at, status, error, rows, billed_requests)
+		VALUES ($1,$2,now(),$3,NULLIF($4,''),$5,$6)`, r.ConnectionID, r.Started, r.Status, r.Error, r.Rows, r.Billed)
 	return err
 }
 
@@ -392,4 +403,59 @@ func (s *Store) SaveAIRun(ctx context.Context, question, model, answer string, s
 	b, _ := json.Marshal(sqlLog)
 	_, err := s.Pool.Exec(ctx, `INSERT INTO ai_runs (question,model,answer,sql_log) VALUES ($1,$2,$3,$4)`, question, model, answer, b)
 	return err
+}
+
+// SlowSyncedAt returns when the billed slow passes last completed for the account (zero if never).
+func (s *Store) SlowSyncedAt(ctx context.Context, cloud, id string) (time.Time, error) {
+	var t *time.Time
+	err := s.Pool.QueryRow(ctx, `SELECT slow_synced_at FROM accounts WHERE cloud=$1 AND account_id=$2`, cloud, id).Scan(&t)
+	if err == pgx.ErrNoRows || t == nil {
+		return time.Time{}, nil
+	}
+	return *t, err
+}
+
+// TouchSlow records that the slow passes just completed for the account.
+func (s *Store) TouchSlow(ctx context.Context, cloud, id string) error {
+	_, err := s.Pool.Exec(ctx, `UPDATE accounts SET slow_synced_at=now() WHERE cloud=$1 AND account_id=$2`, cloud, id)
+	return err
+}
+
+// StaleConn is an enabled read connection without a successful sync since the cutoff.
+type StaleConn struct {
+	ID, Name, Cloud, Worker string
+	LastOK                  time.Time // zero = never succeeded
+}
+
+// StaleConnections returns enabled read connections whose last ok/partial sync finished before
+// cutoff (or that never succeeded and were created before cutoff). Connections that keep failing
+// therefore show up here too. worker==nil checks every connection; otherwise only those pinned to
+// *worker ("" = the default instance's unpinned ones).
+func (s *Store) StaleConnections(ctx context.Context, cutoff time.Time, worker *string) ([]StaleConn, error) {
+	var w *string = worker
+	rows, err := s.Pool.Query(ctx, `
+		SELECT c.id, c.name, c.cloud, coalesce(c.worker,''),
+		       max(r.finished_at) FILTER (WHERE r.status IN ('ok','partial'))
+		FROM connections c LEFT JOIN sync_runs r ON r.connection_id = c.id
+		WHERE c.enabled AND c.mode = 'read' AND ($1::text IS NULL OR coalesce(c.worker,'') = $1::text)
+		GROUP BY c.id, c.name, c.cloud, c.worker, c.created_at
+		HAVING coalesce(max(r.finished_at) FILTER (WHERE r.status IN ('ok','partial')), c.created_at) < $2
+		ORDER BY c.name`, w, cutoff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []StaleConn
+	for rows.Next() {
+		var c StaleConn
+		var last *time.Time
+		if err := rows.Scan(&c.ID, &c.Name, &c.Cloud, &c.Worker, &last); err != nil {
+			return nil, err
+		}
+		if last != nil {
+			c.LastOK = *last
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
 }

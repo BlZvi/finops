@@ -1,7 +1,10 @@
 // Package core contains cloud-agnostic types and interfaces for the FinOps dashboard.
 package core
 
-import "time"
+import (
+	"sync/atomic"
+	"time"
+)
 
 // Cloud represents a cloud provider.
 type Cloud string
@@ -235,3 +238,20 @@ type Anomaly struct {
 
 // CostTagKeys lists tag/label keys collected as extra cost breakdowns. Set from config at startup.
 var CostTagKeys = []string{"Environment", "Team", "Owner", "CostCenter"}
+
+// Cost metric names (config key cost_metric).
+const (
+	MetricAmortized = "amortized" // reservations/savings plans spread over their term (AWS AmortizedCost, Azure AmortizedCost)
+	MetricActual    = "actual"    // as billed (AWS UnblendedCost, Azure ActualCost)
+)
+
+// CostMetric selects the cost definition collected from AWS and Azure. GCP always reports
+// cost net of credits, which is its closest equivalent of either. Set from config at startup.
+var CostMetric = MetricAmortized
+
+// ValidMetric reports whether m is a supported cost metric.
+func ValidMetric(m string) bool { return m == MetricAmortized || m == MetricActual }
+
+// BilledAPIRequests counts provider API requests that are billed per call (AWS Cost Explorer).
+// Providers add to it; the collector reads the delta around each connection sync.
+var BilledAPIRequests atomic.Int64

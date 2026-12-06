@@ -1,0 +1,6 @@
+# Debug only: publish Postgres on localhost (never on all interfaces).
+#   docker compose -f docker-compose.yml -f docker-compose.noauth.yml -f docker-compose.expose-db.yml up -d
+services:
+  postgres:
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"

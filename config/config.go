@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/pelletier/go-toml/v2"
 	"gopkg.in/yaml.v3"
@@ -80,11 +81,15 @@ type Config struct {
 	GCPProjectID string `toml:"gcp_project_id" yaml:"gcp_project_id" json:"gcp_project_id"`
 
 	// Platform (store / collector / rules / AI / notifications)
-	Connections  []connect.SpecFile `toml:"connections" yaml:"connections" json:"connections"`
-	CostTagKeys  []string           `toml:"cost_tag_keys" yaml:"cost_tag_keys" json:"cost_tag_keys"`
-	SyncSchedule string             `toml:"sync_schedule" yaml:"sync_schedule" json:"sync_schedule"`
-	AI           AIConfig           `toml:"ai" yaml:"ai" json:"ai"`
-	Notify       []NotifyConfig     `toml:"notify" yaml:"notify" json:"notify"`
+	Connections         []connect.SpecFile `toml:"connections" yaml:"connections" json:"connections"`
+	CostTagKeys         []string           `toml:"cost_tag_keys" yaml:"cost_tag_keys" json:"cost_tag_keys"`
+	SyncSchedule        string             `toml:"sync_schedule" yaml:"sync_schedule" json:"sync_schedule"`
+	SlowSyncInterval    string             `toml:"slow_sync_interval" yaml:"slow_sync_interval" json:"slow_sync_interval"`             // Go duration, default 24h
+	CERequestsPerSecond float64            `toml:"ce_requests_per_second" yaml:"ce_requests_per_second" json:"ce_requests_per_second"` // AWS Cost Explorer; 0 = default 5, negative = unlimited
+	StaleAfter          string             `toml:"stale_after" yaml:"stale_after" json:"stale_after"`                                  // alert when no successful sync for this long; default 2x sync interval + 15m
+	CostMetric          string             `toml:"cost_metric" yaml:"cost_metric" json:"cost_metric"`                                  // amortized (default) | actual
+	AI                  AIConfig           `toml:"ai" yaml:"ai" json:"ai"`
+	Notify              []NotifyConfig     `toml:"notify" yaml:"notify" json:"notify"`
 }
 
 // LoadConfig loads configuration from a file (TOML, YAML, or JSON).
@@ -134,6 +139,15 @@ func (c *Config) ApplyDefaults() {
 	if len(c.CostTagKeys) == 0 {
 		c.CostTagKeys = []string{"Environment", "Team", "Owner", "CostCenter"}
 	}
+	if c.SlowSyncInterval == "" {
+		c.SlowSyncInterval = "24h"
+	}
+	if c.CERequestsPerSecond == 0 {
+		c.CERequestsPerSecond = 5
+	}
+	if c.CostMetric == "" {
+		c.CostMetric = "amortized"
+	}
 	if c.SyncSchedule == "" {
 		c.SyncSchedule = "0 */6 * * *"
 	}
@@ -168,6 +182,19 @@ func (c *Config) HasSlackExport() bool {
 func (c *Config) Validate() error {
 	if c.S3Bucket != "" && c.S3Profile == "" {
 		return fmt.Errorf("s3_profile is required when s3_bucket is specified")
+	}
+	if c.SlowSyncInterval != "" {
+		if d, err := time.ParseDuration(c.SlowSyncInterval); err != nil || d < time.Hour {
+			return fmt.Errorf("invalid slow_sync_interval %q (a Go duration of at least 1h, e.g. 24h)", c.SlowSyncInterval)
+		}
+	}
+	if c.StaleAfter != "" {
+		if d, err := time.ParseDuration(c.StaleAfter); err != nil || d < 10*time.Minute {
+			return fmt.Errorf("invalid stale_after %q (a Go duration of at least 10m)", c.StaleAfter)
+		}
+	}
+	if c.CostMetric != "" && c.CostMetric != "amortized" && c.CostMetric != "actual" {
+		return fmt.Errorf("invalid cost_metric %q (use amortized or actual)", c.CostMetric)
 	}
 	validClouds := map[string]bool{"aws": true, "azure": true, "gcp": true, "all": true}
 	if !validClouds[c.Cloud] {

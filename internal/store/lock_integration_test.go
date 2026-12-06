@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -98,5 +99,49 @@ func TestLocksDoNotStarveWorkPool(t *testing.T) {
 	}
 	for _, u := range unlocks {
 		u()
+	}
+}
+
+// Several instances starting at once on an empty database must all succeed.
+func TestConcurrentMigrateOnEmptyDatabase(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	base := os.Getenv(DatabaseURLEnv)
+	if base == "" {
+		t.Skip("no database")
+	}
+	// work on a scratch database so the test controls "empty"
+	admin, err := Open(ctx)
+	if err != nil {
+		t.Skip(err)
+	}
+	defer admin.Close()
+	const scratch = "finops_migrate_race"
+	_, _ = admin.Pool.Exec(ctx, `DROP DATABASE IF EXISTS `+scratch+` WITH (FORCE)`)
+	if _, err := admin.Pool.Exec(ctx, `CREATE DATABASE `+scratch); err != nil {
+		t.Skipf("cannot create scratch database: %v", err)
+	}
+	defer admin.Pool.Exec(context.Background(), `DROP DATABASE IF EXISTS `+scratch+` WITH (FORCE)`)
+	// roles are cluster-wide, so the migration's role handling sees them already
+	url := strings.Replace(base, "/finops?", "/"+scratch+"?", 1)
+	t.Setenv(DatabaseURLEnv, url)
+
+	const n = 6
+	errs := make(chan error, n)
+	for i := 0; i < n; i++ {
+		go func() {
+			st, err := Open(ctx)
+			if err != nil {
+				errs <- err
+				return
+			}
+			defer st.Close()
+			errs <- st.Migrate(ctx)
+		}()
+	}
+	for i := 0; i < n; i++ {
+		if err := <-errs; err != nil {
+			t.Fatalf("concurrent migrate %d: %v", i, err)
+		}
 	}
 }

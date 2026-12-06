@@ -1,0 +1,20 @@
+# Use a managed Postgres (Cloud SQL, RDS, ...) instead of the bundled container:
+#   docker compose -f docker-compose.yml -f docker-compose.external-db.yml -f docker-compose.noauth.yml \
+#       up -d --no-deps finops grafana
+#
+# Required env: FINOPS_DATABASE_URL and FINOPS_AI_DATABASE_URL (full URLs, sslmode=require or verify-full),
+#   FINOPS_GRAFANA_DB_PASSWORD, FINOPS_MASTER_KEY.
+# One-time setup, as the owner role (init.sh does not run on managed Postgres):
+#   finops db migrate && finops db set-role-passwords
+# Grafana's datasource host/sslmode: set FINOPS_DB_HOST and FINOPS_DB_SSLMODE (see below).
+services:
+  finops:
+    depends_on: !reset []
+    environment:
+      FINOPS_DATABASE_URL: ${FINOPS_DATABASE_URL:?set FINOPS_DATABASE_URL}
+      FINOPS_AI_DATABASE_URL: ${FINOPS_AI_DATABASE_URL:?set FINOPS_AI_DATABASE_URL}
+  grafana:
+    depends_on: !reset []
+    environment:
+      FINOPS_DB_HOST: ${FINOPS_DB_HOST:?set FINOPS_DB_HOST (host:port of the managed Postgres)}
+      FINOPS_DB_SSLMODE: ${FINOPS_DB_SSLMODE:-require}

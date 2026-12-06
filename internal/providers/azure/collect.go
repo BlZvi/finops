@@ -145,7 +145,7 @@ func (p *Provider) CollectDaily(ctx context.Context, accountID string, from, to 
 
 	run := func(groups []*armcostmanagement.QueryGrouping, tagKey string) ([]core.CostRow, error) {
 		def := armcostmanagement.QueryDefinition{
-			Type:       toPtr(armcostmanagement.ExportTypeActualCost),
+			Type:       toPtr(exportType()),
 			Timeframe:  toPtr(armcostmanagement.TimeframeTypeCustom),
 			TimePeriod: &armcostmanagement.QueryTimePeriod{From: &from, To: &end},
 			Dataset: &armcostmanagement.QueryDataset{

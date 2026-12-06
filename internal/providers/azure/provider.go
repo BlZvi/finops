@@ -105,7 +105,7 @@ func (p *Provider) GetCostData(ctx context.Context, accountID string, filter cor
 	// Query current period costs grouped by service
 	scope := fmt.Sprintf("/subscriptions/%s", accountID)
 	granularity := armcostmanagement.GranularityTypeDaily
-	queryType := armcostmanagement.ExportTypeActualCost
+	queryType := exportType()
 
 	queryDef := armcostmanagement.QueryDefinition{
 		Type:      &queryType,
@@ -182,7 +182,7 @@ func (p *Provider) GetTrend(ctx context.Context, accountID string, months int, t
 	scope := fmt.Sprintf("/subscriptions/%s", accountID)
 	// Use Daily granularity (Monthly not available in this SDK version)
 	granularity := armcostmanagement.GranularityTypeDaily
-	queryType := armcostmanagement.ExportTypeActualCost
+	queryType := exportType()
 
 	queryDef := armcostmanagement.QueryDefinition{
 		Type:      &queryType,

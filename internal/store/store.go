@@ -70,8 +70,22 @@ func (s *Store) Close() {
 	s.Pool.Close()
 }
 
-// Migrate applies embedded migrations.
+// Migrate applies embedded migrations. Concurrent callers (several instances starting together,
+// or a restart racing a CLI call) are serialized with an advisory lock: goose does not do this
+// itself, and two runs on an empty database collide while creating its version table.
 func (s *Store) Migrate(ctx context.Context) error {
+	conn, err := s.locks.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Release()
+	// Blocking (not try-): the loser waits, then finds nothing left to apply.
+	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock(hashtextextended('finops:migrate', 0))`); err != nil {
+		return err
+	}
+	defer func() {
+		_, _ = conn.Exec(context.Background(), `SELECT pg_advisory_unlock(hashtextextended('finops:migrate', 0))`)
+	}()
 	db := stdlib.OpenDBFromPool(s.Pool)
 	defer db.Close()
 	return migrateDB(ctx, db)

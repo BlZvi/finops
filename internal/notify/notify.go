@@ -20,6 +20,8 @@ import (
 // Event types.
 const (
 	SyncFailed      = "sync.failed"
+	SyncStale       = "sync.stale"
+	SyncRecovered   = "sync.recovered"
 	BudgetThreshold = "budget.threshold"
 	AnomalyDetected = "anomaly.detected"
 	RuleApplied     = "rule.applied"

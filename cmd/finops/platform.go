@@ -23,7 +23,9 @@ import (
 	"github.com/BlZvi/finops-dashboard/internal/core"
 	"github.com/BlZvi/finops-dashboard/internal/iam"
 	"github.com/BlZvi/finops-dashboard/internal/notify"
+	awsprov "github.com/BlZvi/finops-dashboard/internal/providers/aws"
 	"github.com/BlZvi/finops-dashboard/internal/rules"
+	"github.com/BlZvi/finops-dashboard/internal/secrets"
 	"github.com/BlZvi/finops-dashboard/internal/store"
 )
 
@@ -45,7 +47,16 @@ func loadPlatformConfig() (*config.Config, error) {
 		}
 		platformCfg = c
 	}
+	if err := platformCfg.Validate(); err != nil {
+		return nil, err
+	}
 	core.CostTagKeys = platformCfg.CostTagKeys
+	core.CostMetric = platformCfg.CostMetric
+	rps := platformCfg.CERequestsPerSecond
+	if rps < 0 {
+		rps = 0 // negative = unlimited
+	}
+	awsprov.SetCostExplorerRPS(rps)
 	return platformCfg, nil
 }
 
@@ -60,7 +71,7 @@ func sigContext() (context.Context, context.CancelFunc) {
 func openStore(ctx context.Context) (*store.Store, error) { return store.Open(ctx) }
 
 func platformCommands() []*cobra.Command {
-	return []*cobra.Command{dbCmd(), connectionsCmd(), syncCmd(), serveCmd(), rulesCmd(), notifyCmd(), aiCmd(), iamCmd()}
+	return []*cobra.Command{dbCmd(), keyCmd(), connectionsCmd(), syncCmd(), serveCmd(), rulesCmd(), notifyCmd(), aiCmd(), iamCmd()}
 }
 
 func dbCmd() *cobra.Command {
@@ -79,6 +90,36 @@ func dbCmd() *cobra.Command {
 		fmt.Println("migrations applied")
 		return nil
 	}})
+	rp := &cobra.Command{Use: "set-role-passwords", Short: "Give the read-only roles login passwords (for external/managed Postgres)",
+		Long: `Enables LOGIN with a password on finops_grafana and finops_ai (both are created NOLOGIN by the migration).
+Reads FINOPS_GRAFANA_DB_PASSWORD and FINOPS_AI_DB_PASSWORD. Run it as the owner role after "finops db migrate"
+when you use Cloud SQL or any Postgres where deploy/postgres/init.sh does not run. Idempotent.`,
+		Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
+			gp, ap := os.Getenv("FINOPS_GRAFANA_DB_PASSWORD"), os.Getenv("FINOPS_AI_DB_PASSWORD")
+			if gp == "" || ap == "" {
+				return fmt.Errorf("set FINOPS_GRAFANA_DB_PASSWORD and FINOPS_AI_DB_PASSWORD")
+			}
+			ctx, cancel := sigContext()
+			defer cancel()
+			st, err := openStore(ctx)
+			if err != nil {
+				return err
+			}
+			defer st.Close()
+			for _, r := range []struct{ role, pw string }{{"finops_grafana", gp}, {"finops_ai", ap}} {
+				// quote server-side (%I identifier, %L literal) so no password can break out of the statement
+				var stmt string
+				if err := st.Pool.QueryRow(ctx, `SELECT format('ALTER ROLE %I LOGIN PASSWORD %L', $1::text, $2::text)`, r.role, r.pw).Scan(&stmt); err != nil {
+					return err
+				}
+				if _, err := st.Pool.Exec(ctx, stmt); err != nil {
+					return fmt.Errorf("%s: %w (run as the database owner after `finops db migrate`)", r.role, err)
+				}
+				fmt.Printf("role %s: login enabled\n", r.role)
+			}
+			return nil
+		}}
+	c.AddCommand(rp)
 	return c
 }
 
@@ -279,7 +320,8 @@ func testConnection(ctx context.Context, st *store.Store, c store.Connection) er
 // ---- sync / serve
 
 func collectorOptions(cfg *config.Config, n *notify.Notifier) collector.Options {
-	return collector.Options{Notifier: n}
+	d, _ := time.ParseDuration(cfg.SlowSyncInterval) // validated in loadPlatformConfig
+	return collector.Options{Notifier: n, SlowInterval: d}
 }
 
 func loadNotifier(ctx context.Context, st *store.Store) *notify.Notifier {
@@ -308,6 +350,7 @@ func syncCmd() *cobra.Command {
 		defer st.Close()
 		opts := collectorOptions(cfg, loadNotifier(ctx, st))
 		opts.Connection, opts.Days, opts.Worker = conn, days, worker
+		opts.ForceSlow = true // a manual sync refreshes tags and anomalies too
 		if err := collector.Run(ctx, st, opts); err != nil {
 			return err
 		}
@@ -358,7 +401,7 @@ func serveCmd() *cobra.Command {
 			return err
 		}
 		defer st.Close()
-		// Idempotent; goose serializes concurrent migrators with its own lock table.
+		// Idempotent and safe to run from several instances at once (Migrate takes an advisory lock).
 		if err := st.Migrate(ctx); err != nil {
 			return fmt.Errorf("migrate: %w", err)
 		}
@@ -394,16 +437,59 @@ func serveCmd() *cobra.Command {
 		cr.Start()
 		defer cr.Stop()
 
+		staleAfter, err := collector.DefaultStaleAfter(cfg.SyncSchedule)
+		if err != nil {
+			return err
+		}
+		if cfg.StaleAfter != "" {
+			if staleAfter, err = time.ParseDuration(cfg.StaleAfter); err != nil {
+				return fmt.Errorf("stale_after: %w", err)
+			}
+		}
+		// The default instance checks every connection (so a dead worker is noticed); a worker
+		// checks only its own.
+		var scope *string
+		if worker != "" {
+			scope = &worker
+		}
+		staleCheck := func() {
+			if _, err := collector.CheckStale(ctx, st, n, staleAfter, scope); err != nil {
+				log.Printf("stale check: %v", err)
+			}
+		}
+		if _, err := cr.AddFunc("*/10 * * * *", staleCheck); err != nil {
+			return err
+		}
+		go func() { time.Sleep(2 * time.Minute); staleCheck() }() // after the first sync cycle had a chance to run
+
 		mux := http.NewServeMux()
+		// 200 when the DB answers and no enabled read connection is stale; 503 otherwise.
 		mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
-			out := map[string]string{"db": "ok", "last_sync": ""}
+			out := map[string]any{"db": "ok", "last_sync": "", "stale_connections": []string{}, "stale_after": staleAfter.String()}
+			code := http.StatusOK
 			if err := st.Pool.Ping(r.Context()); err != nil {
 				out["db"] = err.Error()
-				w.WriteHeader(http.StatusServiceUnavailable)
-			} else if t, err := st.LastSync(r.Context()); err == nil && !t.IsZero() {
-				out["last_sync"] = t.UTC().Format(time.RFC3339)
+				code = http.StatusServiceUnavailable
+			} else {
+				if t, err := st.LastSync(r.Context()); err == nil && !t.IsZero() {
+					out["last_sync"] = t.UTC().Format(time.RFC3339)
+				}
+				stale, err := st.StaleConnections(r.Context(), time.Now().Add(-staleAfter), scope)
+				if err != nil {
+					out["error"] = err.Error()
+					code = http.StatusServiceUnavailable
+				}
+				names := []string{}
+				for _, c := range stale {
+					names = append(names, c.Name)
+				}
+				if len(names) > 0 {
+					out["stale_connections"] = names
+					code = http.StatusServiceUnavailable
+				}
 			}
 			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(code)
 			_ = json.NewEncoder(w).Encode(out)
 		})
 		srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
@@ -707,5 +793,52 @@ func iamCmd() *cobra.Command {
 	render.Flags().BoolVar(&org, "include-organizations", false, "aws read: add organizations:ListAccounts")
 	_ = render.MarkFlagRequired("cloud")
 	c.AddCommand(render)
+	return c
+}
+
+// ---- key management
+
+func keyCmd() *cobra.Command {
+	c := &cobra.Command{Use: "key", Short: "Master key management"}
+	c.AddCommand(&cobra.Command{Use: "generate", Short: "Print a new random master key", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
+		k, err := secrets.Generate()
+		if err != nil {
+			return err
+		}
+		fmt.Println(k)
+		return nil
+	}})
+	var yes bool
+	rot := &cobra.Command{Use: "rotate", Short: "Re-encrypt all stored secrets with FINOPS_NEW_MASTER_KEY", Long: `Re-encrypts every connection and notification-channel secret from the current key
+(FINOPS_MASTER_KEY or FINOPS_MASTER_KEY_FILE) to the key in FINOPS_NEW_MASTER_KEY, atomically.
+Back up the database first. Stop other finops instances, rotate, then restart them all with the new key.`,
+		Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
+			oldKey, err := secrets.KeyFromEnv()
+			if err != nil {
+				return err
+			}
+			newKey := strings.TrimSpace(os.Getenv(secrets.NewKeyEnv))
+			if newKey == "" {
+				return fmt.Errorf("%s not set (generate one with `finops key generate`)", secrets.NewKeyEnv)
+			}
+			if !yes {
+				return fmt.Errorf("refusing to rotate without --yes (back up the database first)")
+			}
+			ctx, cancel := sigContext()
+			defer cancel()
+			st, err := openStore(ctx)
+			if err != nil {
+				return err
+			}
+			defer st.Close()
+			n, err := st.RekeyAll(ctx, oldKey, newKey)
+			if err != nil {
+				return err
+			}
+			fmt.Printf("re-encrypted %d secret(s). Restart every finops instance with the new key.\n", n)
+			return nil
+		}}
+	rot.Flags().BoolVar(&yes, "yes", false, "confirm the rotation")
+	c.AddCommand(rot)
 	return c
 }

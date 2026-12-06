@@ -23,6 +23,77 @@ jobs:
       - name: Test
         run: go test -v -race ./...
 
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: finops
+          POSTGRES_USER: finops
+          POSTGRES_PASSWORD: ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U finops -d finops"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      FINOPS_DATABASE_URL: postgres://finops:ci@localhost:5432/finops?sslmode=disable
+      FINOPS_AI_DATABASE_URL: postgres://finops_ai:ci@localhost:5432/finops?sslmode=disable
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.26'
+
+      - name: Create read-only roles with login (same as deploy/postgres/init.sh)
+        run: |
+          export PGPASSWORD=ci
+          psql -h localhost -U finops -d finops -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE finops_grafana NOLOGIN;
+          CREATE ROLE finops_ai NOLOGIN;
+          ALTER ROLE finops_grafana LOGIN PASSWORD 'ci';
+          ALTER ROLE finops_ai LOGIN PASSWORD 'ci';
+          SQL
+
+      - name: Integration tests
+        run: go test -count=1 -tags integration ./internal/store/... ./internal/collector/...
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build image
+        run: docker build -t finops:ci .
+
+      - name: Image runs
+        run: |
+          docker run --rm finops:ci version
+          docker run --rm finops:ci iam render --cloud aws --mode read | grep -q ce:GetCostAndUsage
+
+      - name: Compose files are valid
+        working-directory: deploy
+        env:
+          POSTGRES_PASSWORD: x
+          FINOPS_MASTER_KEY: x
+          FINOPS_GRAFANA_DB_PASSWORD: x
+          FINOPS_AI_DB_PASSWORD: x
+          GF_OIDC_CLIENT_ID: x
+          GF_OIDC_CLIENT_SECRET: x
+          GF_OIDC_AUTH_URL: x
+          GF_OIDC_TOKEN_URL: x
+          GF_OIDC_API_URL: x
+          FINOPS_DATABASE_URL: postgres://u:p@h/db
+          FINOPS_AI_DATABASE_URL: postgres://a:p@h/db
+          FINOPS_DB_HOST: h:5432
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.noauth.yml config -q
+          docker compose -f docker-compose.yml -f docker-compose.oidc.yml config -q
+          docker compose -f docker-compose.yml -f docker-compose.external-db.yml -f docker-compose.noauth.yml config -q
+          docker compose --profile backup config -q
+
   lint:
     runs-on: ubuntu-latest
     steps:
@@ -39,7 +110,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [test, lint]
+    needs: [test, integration, docker, lint]
     runs-on: ubuntu-latest
     permissions:
       contents: write

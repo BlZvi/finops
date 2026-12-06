@@ -1,5 +1,7 @@
 # Grafana behind OIDC (generic OAuth). Roles come from IdP groups; needs a `groups` claim,
 # otherwise replace ROLE_ATTRIBUTE_PATH with an email-based JMESPath defaulting to Viewer.
+# Grafana is published on 127.0.0.1 by default. To reach it from outside the VM either put a TLS
+# reverse proxy in front, or set GRAFANA_BIND=0.0.0.0 (then GF_SERVER_ROOT_URL must be your https URL).
 services:
   grafana:
     environment:

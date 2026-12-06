@@ -22,13 +22,17 @@ import (
 
 // Options controls a sync.
 type Options struct {
-	Connection string    // restrict to one connection name (runs it regardless of Worker)
-	Worker     string    // only connections pinned to this worker; "" = the default instance
-	Days       int       // window length; default Backfill
-	Backfill   int       // default 3
-	Thresholds []float64 // budget percent thresholds, default 80,100
-	MinImpact  float64   // GCP/app-managed anomaly min impact (default 100)
-	Notifier   *notify.Notifier
+	Connection string // restrict to one connection name (runs it regardless of Worker)
+	Worker     string // only connections pinned to this worker; "" = the default instance
+	// SlowInterval bounds how often the billed slow passes (tag breakdowns, provider anomaly lookups)
+	// run per account. Default 24h. ForceSlow runs them on every sync (manual `finops sync`).
+	SlowInterval time.Duration
+	ForceSlow    bool
+	Days         int       // window length; default Backfill
+	Backfill     int       // default 3
+	Thresholds   []float64 // budget percent thresholds, default 80,100
+	MinImpact    float64   // GCP/app-managed anomaly min impact (default 100)
+	Notifier     *notify.Notifier
 }
 
 func (o *Options) defaults() {
@@ -44,11 +48,39 @@ func (o *Options) defaults() {
 	if o.MinImpact <= 0 {
 		o.MinImpact = 100
 	}
+	if o.SlowInterval <= 0 {
+		o.SlowInterval = 24 * time.Hour
+	}
+}
+
+// RecordMetric stores the active cost metric and the date it took effect. When it differs from
+// the stored one the history before today uses the old definition; this is logged loudly and the
+// "since" date shown on the dashboards moves to today. Rewrite history with `finops sync --days N`.
+func RecordMetric(ctx context.Context, st *store.Store) error {
+	cur := core.CostMetric
+	prev, err := st.GetSetting(ctx, "cost_metric")
+	if err != nil {
+		return err
+	}
+	if prev == cur {
+		return nil
+	}
+	since := time.Now().UTC().Format("2006-01-02")
+	if prev != "" {
+		log.Printf("collector: cost_metric changed %s -> %s. Rows before %s still use %s; run `finops sync --days 90` (or more) to rewrite history", prev, cur, since, prev)
+	}
+	if err := st.SetSetting(ctx, "cost_metric", cur); err != nil {
+		return err
+	}
+	return st.SetSetting(ctx, "cost_metric_since", since)
 }
 
 // Run syncs every enabled read connection. Per-connection failures are recorded, not returned.
 func Run(ctx context.Context, st *store.Store, opts Options) error {
 	opts.defaults()
+	if err := RecordMetric(ctx, st); err != nil {
+		log.Printf("collector: record cost metric: %v", err)
+	}
 	conns, err := st.ListConnections(ctx, "read", true)
 	if err != nil {
 		return err
@@ -123,6 +155,7 @@ func syncConnection(ctx context.Context, st *store.Store, c store.Connection, re
 		finish(ctx, st, c, run, opts)
 	}
 
+	billedStart := core.BilledAPIRequests.Load()
 	spec, err := connect.FromStore(c)
 	if err != nil {
 		fail(err)
@@ -173,6 +206,7 @@ func syncConnection(ctx context.Context, st *store.Store, c store.Connection, re
 		run.Status = "partial"
 	}
 	run.Error = strings.Join(notes, "; ")
+	run.Billed = int(core.BilledAPIRequests.Load() - billedStart)
 	finish(ctx, st, c, run, opts)
 }
 
@@ -204,11 +238,22 @@ func syncAccount(ctx context.Context, st *store.Store, c store.Connection, a cor
 	if !ok {
 		return 0, nil, fmt.Errorf("provider does not collect costs")
 	}
-	rows, err := cc.CollectDaily(ctx, a.ID, from, today)
-	if err != nil {
-		return 0, nil, err // GCP without export yields "gcp billing_export_table not configured"
+	// Billed slow passes (tag breakdowns, provider anomaly lookups) run at most once per
+	// SlowInterval per account. Tag rows therefore lag the totals by up to that long.
+	last, _ := st.SlowSyncedAt(ctx, cloud, a.ID)
+	slow := opts.ForceSlow || last.IsZero() || time.Since(last) >= opts.SlowInterval
+	var rows []core.CostRow
+	var err2 error
+	if tg, ok := prov.(core.TagGatedCollector); ok {
+		rows, err2 = tg.CollectDailyTags(ctx, a.ID, from, today, slow)
+	} else {
+		rows, err2 = cc.CollectDaily(ctx, a.ID, from, today)
 	}
-	if err := st.ReplaceCosts(ctx, cloud, a.ID, from, rows); err != nil {
+	if err2 != nil {
+		return 0, nil, err2 // GCP without export yields "gcp billing_export_table not configured"
+	}
+	_, gated := prov.(core.TagGatedCollector)
+	if err := st.ReplaceCosts(ctx, cloud, a.ID, from, rows, slow || !gated); err != nil {
 		return 0, nil, err
 	}
 	_ = st.TouchAccount(ctx, cloud, a.ID)
@@ -227,7 +272,7 @@ func syncAccount(ctx context.Context, st *store.Store, c store.Connection, a cor
 
 	// Anomalies: provider-native where available, plus app-side detection for GCP.
 	var anomalies []core.Anomaly
-	if al, ok := prov.(core.AnomalyLister); ok {
+	if al, ok := prov.(core.AnomalyLister); ok && slow {
 		if as, err := al.GetAnomalies(ctx, a.ID, today.AddDate(0, 0, -30), today); err != nil {
 			notes = append(notes, fmt.Sprintf("%s anomalies: %v", a.ID, err))
 		} else {
@@ -238,6 +283,9 @@ func syncAccount(ctx context.Context, st *store.Store, c store.Connection, a cor
 		if series, err := st.DailyServiceCosts(ctx, cloud, a.ID, today.AddDate(0, 0, -15)); err == nil {
 			anomalies = append(anomalies, DetectAnomalies(cloud, a.ID, series, today, opts.MinImpact)...)
 		}
+	}
+	if slow {
+		_ = st.TouchSlow(ctx, cloud, a.ID)
 	}
 	if len(anomalies) > 0 {
 		fresh, err := st.SaveAnomalies(ctx, cloud, a.ID, anomalies)

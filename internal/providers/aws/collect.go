@@ -17,6 +17,12 @@ import (
 // CollectDaily implements core.CostCollector using Cost Explorer.
 // from/to are inclusive days. One SERVICE+REGION pass plus one SERVICE+TAG pass per tag key.
 func (p *Provider) CollectDaily(ctx context.Context, accountID string, from, to time.Time) ([]core.CostRow, error) {
+	return p.CollectDailyTags(ctx, accountID, from, to, true)
+}
+
+// CollectDailyTags implements core.TagGatedCollector. Each Cost Explorer request is billed, and the
+// tag passes are one request per key, so callers skip them (withTags=false) on most scheduled runs.
+func (p *Provider) CollectDailyTags(ctx context.Context, accountID string, from, to time.Time, withTags bool) ([]core.CostRow, error) {
 	client := costexplorer.NewFromConfig(p.cfg)
 	period := &types.DateInterval{
 		Start: aws.String(from.Format("2006-01-02")),
@@ -31,7 +37,7 @@ func (p *Provider) CollectDaily(ctx context.Context, accountID string, from, to 
 		in := &costexplorer.GetCostAndUsageInput{
 			TimePeriod:  period,
 			Granularity: types.GranularityDaily,
-			Metrics:     []string{"UnblendedCost"},
+			Metrics:     []string{ceMetric()},
 			Filter:      acctFilter,
 			GroupBy: []types.GroupDefinition{
 				{Type: types.GroupDefinitionTypeDimension, Key: aws.String("SERVICE")},
@@ -39,6 +45,9 @@ func (p *Provider) CollectDaily(ctx context.Context, accountID string, from, to 
 			},
 		}
 		for {
+			if err := beforeCE(ctx); err != nil {
+				return err
+			}
 			out, err := client.GetCostAndUsage(ctx, in)
 			if err != nil {
 				return err
@@ -52,7 +61,7 @@ func (p *Provider) CollectDaily(ctx context.Context, accountID string, from, to 
 					if len(g.Keys) < 2 {
 						continue
 					}
-					m := g.Metrics["UnblendedCost"]
+					m := g.Metrics[ceMetric()]
 					cost, _ := strconv.ParseFloat(aws.ToString(m.Amount), 64)
 					row := core.CostRow{Day: day, Service: g.Keys[0], Cost: cost, Currency: aws.ToString(m.Unit)}
 					if tagKey == "" {
@@ -75,6 +84,9 @@ func (p *Provider) CollectDaily(ctx context.Context, accountID string, from, to 
 	if err := run(types.GroupDefinition{Type: types.GroupDefinitionTypeDimension, Key: aws.String("REGION")}, ""); err != nil {
 		return nil, fmt.Errorf("cost explorer: %w", err)
 	}
+	if !withTags {
+		return rows, nil
+	}
 	for _, k := range core.CostTagKeys {
 		if err := run(types.GroupDefinition{Type: types.GroupDefinitionTypeTag, Key: aws.String(k)}, k); err != nil {
 			return nil, fmt.Errorf("cost explorer tag %s: %w", k, err)
@@ -92,6 +104,9 @@ func (p *Provider) GetAnomalies(ctx context.Context, accountID string, from, to 
 	}}
 	var out []core.Anomaly
 	for {
+		if err := beforeCE(ctx); err != nil {
+			return nil, err
+		}
 		res, err := client.GetAnomalies(ctx, in)
 		if err != nil {
 			return nil, err

@@ -6,6 +6,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/BlZvi/finops-dashboard/internal/core"
 	"github.com/BlZvi/finops-dashboard/internal/store"
 )
 
@@ -71,5 +72,46 @@ func TestRunOnlyPicksOwnWorkersConnections(t *testing.T) {
 	}
 	if got := ran(); len(got) != 1 || !got["itcit-us"] {
 		t.Fatalf("--connection ran %v", got)
+	}
+}
+
+func TestRecordMetricTracksChange(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx)
+	if err != nil {
+		t.Skip(err)
+	}
+	defer st.Close()
+	if err := st.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	orig := core.CostMetric
+	defer func() { core.CostMetric = orig }()
+	_, _ = st.Pool.Exec(ctx, `DELETE FROM settings WHERE key IN ('cost_metric','cost_metric_since')`)
+
+	core.CostMetric = core.MetricAmortized
+	if err := RecordMetric(ctx, st); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := st.GetSetting(ctx, "cost_metric"); v != "amortized" {
+		t.Fatalf("metric=%q", v)
+	}
+	// backdate the marker, then re-record the same metric: the date must not move
+	_ = st.SetSetting(ctx, "cost_metric_since", "2020-01-01")
+	if err := RecordMetric(ctx, st); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := st.GetSetting(ctx, "cost_metric_since"); v != "2020-01-01" {
+		t.Fatalf("unchanged metric moved the since date to %q", v)
+	}
+	// changing the metric moves it
+	core.CostMetric = core.MetricActual
+	if err := RecordMetric(ctx, st); err != nil {
+		t.Fatal(err)
+	}
+	m, _ := st.GetSetting(ctx, "cost_metric")
+	since, _ := st.GetSetting(ctx, "cost_metric_since")
+	if m != "actual" || since == "2020-01-01" {
+		t.Fatalf("metric=%q since=%q", m, since)
 	}
 }

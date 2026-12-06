@@ -63,7 +63,7 @@ func (p *Provider) GetCostData(ctx context.Context, accountID string, filter cor
 			End:   aws.String(currentEnd.Format("2006-01-02")),
 		},
 		Granularity: types.GranularityMonthly,
-		Metrics:     []string{"UnblendedCost"},
+		Metrics:     []string{ceMetric()},
 		GroupBy: []types.GroupDefinition{
 			{Type: types.GroupDefinitionTypeDimension, Key: aws.String("SERVICE")},
 		},
@@ -84,7 +84,7 @@ func (p *Provider) GetCostData(ctx context.Context, accountID string, filter cor
 			End:   aws.String(prevEnd.Format("2006-01-02")),
 		},
 		Granularity: types.GranularityMonthly,
-		Metrics:     []string{"UnblendedCost"},
+		Metrics:     []string{ceMetric()},
 	}
 	if ceFilter != nil {
 		prevInput.Filter = ceFilter
@@ -111,7 +111,7 @@ func (p *Provider) GetCostData(ctx context.Context, accountID string, filter cor
 		for _, group := range period.Groups {
 			if len(group.Keys) > 0 {
 				serviceName := group.Keys[0]
-				if metric, ok := group.Metrics["UnblendedCost"]; ok {
+				if metric, ok := group.Metrics[ceMetric()]; ok {
 					cost, _ := strconv.ParseFloat(aws.ToString(metric.Amount), 64)
 					if cost > 0.01 { // Filter out negligible costs
 						costData.ServiceCosts = append(costData.ServiceCosts, core.ServiceCost{
@@ -129,7 +129,7 @@ func (p *Provider) GetCostData(ctx context.Context, accountID string, filter cor
 	// Parse previous period total cost
 	for _, period := range prevResult.ResultsByTime {
 		if len(period.Total) > 0 {
-			if metric, ok := period.Total["UnblendedCost"]; ok {
+			if metric, ok := period.Total[ceMetric()]; ok {
 				cost, _ := strconv.ParseFloat(aws.ToString(metric.Amount), 64)
 				costData.PreviousPeriodCost += cost
 			}
@@ -159,7 +159,7 @@ func (p *Provider) GetTrend(ctx context.Context, accountID string, months int, t
 			End:   aws.String(end.Format("2006-01-02")),
 		},
 		Granularity: types.GranularityMonthly,
-		Metrics:     []string{"UnblendedCost"},
+		Metrics:     []string{ceMetric()},
 	}
 
 	// Add tag filter if specified
@@ -189,7 +189,7 @@ func (p *Provider) GetTrend(ctx context.Context, accountID string, months int, t
 	for _, period := range result.ResultsByTime {
 		cost := 0.0
 		if len(period.Total) > 0 {
-			if metric, ok := period.Total["UnblendedCost"]; ok {
+			if metric, ok := period.Total[ceMetric()]; ok {
 				cost, _ = strconv.ParseFloat(aws.ToString(metric.Amount), 64)
 			}
 		}

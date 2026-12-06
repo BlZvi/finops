@@ -4,12 +4,12 @@ datasources:
     type: grafana-postgresql-datasource
     uid: finops-pg
     access: proxy
-    url: postgres:5432
+    url: ${FINOPS_DB_HOST}
     user: finops_grafana
     isDefault: true
     jsonData:
       database: finops
-      sslmode: disable
+      sslmode: ${FINOPS_DB_SSLMODE}
       postgresVersion: 1600
       timescaledb: false
     secureJsonData:
