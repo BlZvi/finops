@@ -1,0 +1,4 @@
+name: monthly-report
+kind: report_export
+target: {clouds: [aws], accounts: ["*"]}
+params: {formats: [json, pdf], schedule: "0 6 1 * *", bucket: my-finops-reports}

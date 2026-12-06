@@ -211,3 +211,27 @@ type ExportConfig struct {
 	SlackChannel string         // Slack channel (optional)
 	SlackToken   string         // Slack token (optional)
 }
+
+// CostRow is one daily cost line collected into the store.
+type CostRow struct {
+	Day       time.Time
+	Service   string
+	Region    string
+	UsageType string
+	Tags      map[string]string
+	Cost      float64
+	Currency  string
+}
+
+// Anomaly is a detected cost anomaly.
+type Anomaly struct {
+	ID       string
+	Service  string
+	StartDay time.Time
+	EndDay   time.Time
+	Impact   float64
+	Source   string
+}
+
+// CostTagKeys lists tag/label keys collected as extra cost breakdowns. Set from config at startup.
+var CostTagKeys = []string{"Environment", "Team", "Owner", "CostCenter"}

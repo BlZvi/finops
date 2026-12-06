@@ -1,0 +1,16 @@
+apiVersion: 1
+datasources:
+  - name: FinOps
+    type: grafana-postgresql-datasource
+    uid: finops-pg
+    access: proxy
+    url: postgres:5432
+    user: finops_grafana
+    isDefault: true
+    jsonData:
+      database: finops
+      sslmode: disable
+      postgresVersion: 1600
+      timescaledb: false
+    secureJsonData:
+      password: ${FINOPS_GRAFANA_DB_PASSWORD}

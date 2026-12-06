@@ -1,0 +1,60 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  Run in the management account (or a delegated StackSets admin). Creates a service-managed
+  StackSet that deploys finops-member-roles to every account in the target OUs, with
+  auto-deployment for new accounts. Paste finops-member-roles.yaml into TemplateBody
+  (or host it in S3 and use TemplateURL).
+Parameters:
+  OrganizationalUnitIds:
+    Type: CommaDelimitedList
+    Description: Target OU IDs (ou-xxxx-xxxxxxxx) or the root ID (r-xxxx).
+  TrustedPrincipalArn:
+    Type: String
+  ExternalId:
+    Type: String
+    NoEcho: true
+    MinLength: 8
+  ReportBucket:
+    Type: String
+    Default: ''
+  CreateWriter:
+    Type: String
+    AllowedValues: ['true', 'false']
+    Default: 'false'
+  TemplateUrl:
+    Type: String
+    Description: S3 HTTPS URL of finops-member-roles.yaml.
+  Regions:
+    Type: CommaDelimitedList
+    Default: us-east-1
+    Description: IAM is global; one region is enough.
+Resources:
+  MemberRolesStackSet:
+    Type: AWS::CloudFormation::StackSet
+    Properties:
+      StackSetName: finops-member-roles
+      PermissionModel: SERVICE_MANAGED
+      Capabilities:
+        - CAPABILITY_NAMED_IAM
+      AutoDeployment:
+        Enabled: true
+        RetainStacksOnAccountRemoval: false
+      ManagedExecution:
+        Active: true
+      OperationPreferences:
+        FailureTolerancePercentage: 10
+        MaxConcurrentPercentage: 25
+      TemplateURL: !Ref TemplateUrl
+      Parameters:
+        - ParameterKey: TrustedPrincipalArn
+          ParameterValue: !Ref TrustedPrincipalArn
+        - ParameterKey: ExternalId
+          ParameterValue: !Ref ExternalId
+        - ParameterKey: ReportBucket
+          ParameterValue: !Ref ReportBucket
+        - ParameterKey: CreateWriter
+          ParameterValue: !Ref CreateWriter
+      StackInstancesGroup:
+        - DeploymentTargets:
+            OrganizationalUnitIds: !Ref OrganizationalUnitIds
+          Regions: !Ref Regions

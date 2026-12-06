@@ -1,0 +1,62 @@
+# FinOps platform: PostgreSQL + collector/rules daemon + Grafana.
+# Pick ONE Grafana auth mode by adding an override file:
+#   docker compose -f docker-compose.yml -f docker-compose.noauth.yml up -d   # local/testing, no SSO
+#   docker compose -f docker-compose.yml -f docker-compose.oidc.yml up -d     # SSO (needs GF_OIDC_* env)
+# Required env (e.g. in deploy/.env): POSTGRES_PASSWORD, FINOPS_MASTER_KEY (base64 32 bytes),
+# FINOPS_GRAFANA_DB_PASSWORD, FINOPS_AI_DB_PASSWORD.
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: finops
+      POSTGRES_USER: finops
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      FINOPS_GRAFANA_DB_PASSWORD: ${FINOPS_GRAFANA_DB_PASSWORD:?set FINOPS_GRAFANA_DB_PASSWORD}
+      FINOPS_AI_DB_PASSWORD: ${FINOPS_AI_DB_PASSWORD:?set FINOPS_AI_DB_PASSWORD}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U finops -d finops"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  finops:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    command: ["serve"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      FINOPS_DATABASE_URL: postgres://finops:${POSTGRES_PASSWORD}@postgres:5432/finops?sslmode=disable
+      FINOPS_AI_DATABASE_URL: postgres://finops_ai:${FINOPS_AI_DB_PASSWORD}@postgres:5432/finops?sslmode=disable
+      FINOPS_MASTER_KEY: ${FINOPS_MASTER_KEY:?set FINOPS_MASTER_KEY}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      SLACK_BOT_TOKEN: ${SLACK_BOT_TOKEN:-}
+    ports:
+      - "8080:8080"
+
+  grafana:
+    image: grafana/grafana:latest
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      FINOPS_GRAFANA_DB_PASSWORD: ${FINOPS_GRAFANA_DB_PASSWORD}
+      GF_SERVER_ROOT_URL: ${GF_SERVER_ROOT_URL:-http://localhost:3000}
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+
+volumes:
+  pgdata:
+  grafanadata:

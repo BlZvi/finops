@@ -10,7 +10,26 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 	"gopkg.in/yaml.v3"
+
+	"github.com/BlZvi/finops-dashboard/internal/connect"
 )
+
+// AIConfig configures `finops ai`.
+type AIConfig struct {
+	Provider string `toml:"provider" yaml:"provider" json:"provider"` // openai | anthropic
+	BaseURL  string `toml:"base_url" yaml:"base_url" json:"base_url"`
+	Model    string `toml:"model" yaml:"model" json:"model"`
+}
+
+// NotifyConfig declares a notification channel; Secret must be env:VAR or file:/path.
+type NotifyConfig struct {
+	Name    string   `toml:"name" yaml:"name" json:"name"`
+	Kind    string   `toml:"kind" yaml:"kind" json:"kind"`
+	Secret  string   `toml:"secret" yaml:"secret" json:"secret"`
+	Channel string   `toml:"channel" yaml:"channel" json:"channel"`
+	URL     string   `toml:"url" yaml:"url" json:"url"`
+	Events  []string `toml:"events" yaml:"events" json:"events"`
+}
 
 // Config holds all configuration options.
 // Can be loaded from TOML, YAML, or JSON files.
@@ -57,6 +76,13 @@ type Config struct {
 
 	// GCP-specific
 	GCPProjectID string `toml:"gcp_project_id" yaml:"gcp_project_id" json:"gcp_project_id"`
+
+	// Platform (store / collector / rules / AI / notifications)
+	Connections  []connect.SpecFile `toml:"connections" yaml:"connections" json:"connections"`
+	CostTagKeys  []string           `toml:"cost_tag_keys" yaml:"cost_tag_keys" json:"cost_tag_keys"`
+	SyncSchedule string             `toml:"sync_schedule" yaml:"sync_schedule" json:"sync_schedule"`
+	AI           AIConfig           `toml:"ai" yaml:"ai" json:"ai"`
+	Notify       []NotifyConfig     `toml:"notify" yaml:"notify" json:"notify"`
 }
 
 // LoadConfig loads configuration from a file (TOML, YAML, or JSON).
@@ -87,13 +113,13 @@ func LoadConfig(path string) (*Config, error) {
 	}
 
 	// Apply defaults
-	cfg.applyDefaults()
+	cfg.ApplyDefaults()
 
 	return cfg, nil
 }
 
-// applyDefaults sets default values for unset fields.
-func (c *Config) applyDefaults() {
+// ApplyDefaults sets default values for unset fields.
+func (c *Config) ApplyDefaults() {
 	if c.Cloud == "" {
 		c.Cloud = "aws"
 	}
@@ -102,6 +128,12 @@ func (c *Config) applyDefaults() {
 	}
 	if c.Dir == "" {
 		c.Dir = "."
+	}
+	if len(c.CostTagKeys) == 0 {
+		c.CostTagKeys = []string{"Environment", "Team", "Owner", "CostCenter"}
+	}
+	if c.SyncSchedule == "" {
+		c.SyncSchedule = "0 */6 * * *"
 	}
 	if len(c.RequiredTags) == 0 {
 		c.RequiredTags = []string{"Name", "Environment", "Owner"}

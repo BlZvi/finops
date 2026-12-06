@@ -1,0 +1,4 @@
+name: daily-anomalies
+kind: anomaly_monitor
+target: {clouds: [aws, azure, gcp], accounts: ["*"]}
+params: {min_impact: 100, emails: [finops@example.com]}

@@ -1,0 +1,908 @@
+{
+  "uid": "finops-cloud",
+  "title": "FinOps - Cloud",
+  "tags": [
+    "finops"
+  ],
+  "timezone": "utc",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "time": {
+    "from": "now-30d",
+    "to": "now"
+  },
+  "refresh": "",
+  "templating": {
+    "list": [
+      {
+        "name": "cloud",
+        "label": "cloud",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "finops-pg"
+        },
+        "definition": "SELECT DISTINCT cloud FROM accounts ORDER BY 1",
+        "query": "SELECT DISTINCT cloud FROM accounts ORDER BY 1",
+        "refresh": 2,
+        "sort": 1,
+        "multi": false,
+        "includeAll": false,
+        "current": {
+          "selected": true,
+          "text": "aws",
+          "value": "aws"
+        }
+      },
+      {
+        "name": "account",
+        "label": "account",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "finops-pg"
+        },
+        "definition": "SELECT name || ' (' || account_id || ')' AS __text, account_id AS __value FROM accounts WHERE cloud IN ($cloud) ORDER BY 1",
+        "query": "SELECT name || ' (' || account_id || ')' AS __text, account_id AS __value FROM accounts WHERE cloud IN ($cloud) ORDER BY 1",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "service",
+        "label": "service",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "finops-pg"
+        },
+        "definition": "SELECT DISTINCT service FROM cost_daily WHERE cloud IN ($cloud) AND account_id IN ($account) AND usage_type NOT LIKE 'tag:%' ORDER BY 1",
+        "query": "SELECT DISTINCT service FROM cost_daily WHERE cloud IN ($cloud) AND account_id IN ($account) AND usage_type NOT LIKE 'tag:%' ORDER BY 1",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "region",
+        "label": "region",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "finops-pg"
+        },
+        "definition": "SELECT DISTINCT region FROM cost_daily WHERE cloud IN ($cloud) AND account_id IN ($account) AND usage_type NOT LIKE 'tag:%' ORDER BY 1",
+        "query": "SELECT DISTINCT region FROM cost_daily WHERE cloud IN ($cloud) AND account_id IN ($account) AND usage_type NOT LIKE 'tag:%' ORDER BY 1",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "tag_key",
+        "label": "tag_key",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "finops-pg"
+        },
+        "definition": "SELECT 'none' AS __value UNION ALL SELECT DISTINCT substr(usage_type,5) FROM cost_daily WHERE usage_type LIKE 'tag:%'",
+        "query": "SELECT 'none' AS __value UNION ALL SELECT DISTINCT substr(usage_type,5) FROM cost_daily WHERE usage_type LIKE 'tag:%'",
+        "refresh": 2,
+        "sort": 1,
+        "multi": false,
+        "includeAll": false,
+        "current": {
+          "selected": true,
+          "text": "none",
+          "value": "none"
+        }
+      },
+      {
+        "name": "tag_value",
+        "label": "tag_value",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "finops-pg"
+        },
+        "definition": "SELECT DISTINCT tags->>'$tag_key' FROM cost_daily WHERE usage_type = 'tag:' || '$tag_key' ORDER BY 1",
+        "query": "SELECT DISTINCT tags->>'$tag_key' FROM cost_daily WHERE usage_type = 'tag:' || '$tag_key' ORDER BY 1",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "granularity",
+        "label": "granularity",
+        "type": "custom",
+        "query": "day,week,month",
+        "multi": false,
+        "includeAll": false,
+        "options": [
+          {
+            "text": "day",
+            "value": "day",
+            "selected": true
+          },
+          {
+            "text": "week",
+            "value": "week",
+            "selected": false
+          },
+          {
+            "text": "month",
+            "value": "month",
+            "selected": false
+          }
+        ],
+        "current": {
+          "text": "day",
+          "value": "day",
+          "selected": true
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "MTD total",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "finops-pg"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "finops-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT coalesce(sum(cost),0) FROM cost_daily WHERE day >= date_trunc('month', now())::date AND day <= now()::date AND cloud IN ($cloud) AND account_id IN ($account) AND service IN ($service) AND (region IN ($region) OR usage_type LIKE 'tag:%') AND CASE WHEN '$tag_key'='none' THEN usage_type NOT LIKE 'tag:%' ELSE (usage_type='tag:'||'$tag_key' AND tags->>'$tag_key' IN ($tag_value)) END",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value"
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Last month",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "finops-pg"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "finops-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT coalesce(sum(cost),0) FROM cost_daily WHERE day >= date_trunc('month', now() - interval '1 month')::date AND day < date_trunc('month', now())::date AND cloud IN ($cloud) AND account_id IN ($account) AND service IN ($service) AND (region IN ($region) OR usage_type LIKE 'tag:%') AND CASE WHEN '$tag_key'='none' THEN usage_type NOT LIKE 'tag:%' ELSE (usage_type='tag:'||'$tag_key' AND tags->>'$tag_key' IN ($tag_value)) END",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value"
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "MoM % (same elapsed days)",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "finops-pg"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "finops-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH c AS (SELECT coalesce(sum(cost),0) v FROM cost_daily WHERE day >= date_trunc('month', now())::date AND day <= now()::date AND cloud IN ($cloud) AND account_id IN ($account) AND service IN ($service) AND (region IN ($region) OR usage_type LIKE 'tag:%') AND CASE WHEN '$tag_key'='none' THEN usage_type NOT LIKE 'tag:%' ELSE (usage_type='tag:'||'$tag_key' AND tags->>'$tag_key' IN ($tag_value)) END), p AS (SELECT coalesce(sum(cost),0) v FROM cost_daily WHERE day >= date_trunc('month', now() - interval '1 month')::date AND day < date_trunc('month', now() - interval '1 month')::date + (now()::date - date_trunc('month', now())::date + 1) AND cloud IN ($cloud) AND account_id IN ($account) AND service IN ($service) AND (region IN ($region) OR usage_type LIKE 'tag:%') AND CASE WHEN '$tag_key'='none' THEN usage_type NOT LIKE 'tag:%' ELSE (usage_type='tag:'||'$tag_key' AND tags->>'$tag_key' IN ($tag_value)) END) SELECT CASE WHEN p.v=0 THEN NULL ELSE round(((c.v-p.v)/p.v*100)::numeric,1) END FROM c, p",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value"
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Forecast (linear MTD run-rate)",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "finops-pg"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "finops-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH m AS (SELECT coalesce(sum(cost),0) v, extract(day from coalesce(max(day), now()::date))::int d FROM cost_daily WHERE day >= date_trunc('month', now())::date AND day <= now()::date AND cloud IN ($cloud) AND account_id IN ($account) AND service IN ($service) AND (region IN ($region) OR usage_type LIKE 'tag:%') AND CASE WHEN '$tag_key'='none' THEN usage_type NOT LIKE 'tag:%' ELSE (usage_type='tag:'||'$tag_key' AND tags->>'$tag_key' IN ($tag_value)) END) SELECT CASE WHEN d=0 THEN 0 ELSE v/d*extract(day from (date_trunc('month', now()) + interval '1 month - 1 day')) END FROM m",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value"
+      }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Cost by service",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "finops-pg"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "finops-pg"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT date_trunc('$granularity', day)::timestamp AS time, service AS metric, sum(cost) AS cost FROM cost_daily WHERE $__timeFilter(day) AND cloud IN ($cloud) AND account_id IN ($account) AND service IN ($service) AND (region IN ($region) OR usage_type LIKE 'tag:%') AND CASE WHEN '$tag_key'='none' THEN usage_type NOT LIKE 'tag:%' ELSE (usage_type='tag:'||'$tag_key' AND tags->>'$tag_key' IN ($tag_value)) END GROUP BY 1,2 ORDER BY 1",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 80,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            },
+            "lineWidth": 1
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "sum"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Cost by account",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "finops-pg"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "finops-pg"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT date_trunc('$granularity', day)::timestamp AS time, account_id AS metric, sum(cost) AS cost FROM cost_daily WHERE $__timeFilter(day) AND cloud IN ($cloud) AND account_id IN ($account) AND service IN ($service) AND (region IN ($region) OR usage_type LIKE 'tag:%') AND CASE WHEN '$tag_key'='none' THEN usage_type NOT LIKE 'tag:%' ELSE (usage_type='tag:'||'$tag_key' AND tags->>'$tag_key' IN ($tag_value)) END GROUP BY 1,2 ORDER BY 1",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 80,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            },
+            "lineWidth": 1
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "sum"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "type": "bargauge",
+      "title": "Top accounts",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "finops-pg"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "finops-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT account_id AS name, sum(cost) AS cost FROM cost_daily WHERE $__timeFilter(day) AND cloud IN ($cloud) AND account_id IN ($account) AND service IN ($service) AND (region IN ($region) OR usage_type LIKE 'tag:%') AND CASE WHEN '$tag_key'='none' THEN usage_type NOT LIKE 'tag:%' ELSE (usage_type='tag:'||'$tag_key' AND tags->>'$tag_key' IN ($tag_value)) END GROUP BY 1 ORDER BY 2 DESC LIMIT 10",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "color": {
+            "mode": "continuous-BlPu"
+          },
+          "links": [
+            {
+              "title": "Account drill-down",
+              "url": "/d/finops-account?var-account=${__data.fields.name}"
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": true
+        }
+      }
+    },
+    {
+      "id": 8,
+      "type": "bargauge",
+      "title": "Top services",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "finops-pg"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 13,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "finops-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT service AS name, sum(cost) AS cost FROM cost_daily WHERE $__timeFilter(day) AND cloud IN ($cloud) AND account_id IN ($account) AND service IN ($service) AND (region IN ($region) OR usage_type LIKE 'tag:%') AND CASE WHEN '$tag_key'='none' THEN usage_type NOT LIKE 'tag:%' ELSE (usage_type='tag:'||'$tag_key' AND tags->>'$tag_key' IN ($tag_value)) END GROUP BY 1 ORDER BY 2 DESC LIMIT 10",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "color": {
+            "mode": "continuous-BlPu"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": true
+        }
+      }
+    },
+    {
+      "id": 9,
+      "type": "bargauge",
+      "title": "Region breakdown",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "finops-pg"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 22,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "finops-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT region AS name, sum(cost) AS cost FROM cost_daily WHERE $__timeFilter(day) AND cloud IN ($cloud) AND account_id IN ($account) AND service IN ($service) AND (region IN ($region) OR usage_type LIKE 'tag:%') AND CASE WHEN '$tag_key'='none' THEN usage_type NOT LIKE 'tag:%' ELSE (usage_type='tag:'||'$tag_key' AND tags->>'$tag_key' IN ($tag_value)) END GROUP BY 1 ORDER BY 2 DESC LIMIT 15",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "color": {
+            "mode": "continuous-BlPu"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": true
+        }
+      }
+    },
+    {
+      "id": 10,
+      "type": "table",
+      "title": "Budgets (latest per budget)",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "finops-pg"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 31,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "finops-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT b.cloud, b.account_id AS account, b.name AS budget, b.limit_amount AS \"limit\", b.actual, b.forecast, CASE WHEN b.limit_amount>0 THEN round(b.actual/b.limit_amount*100,1) END AS \"% used\", b.currency, b.captured_at FROM (SELECT DISTINCT ON (cloud, account_id, name) * FROM budgets_snapshot ORDER BY cloud, account_id, name, captured_at DESC) b WHERE b.cloud IN ($cloud) AND b.account_id IN ($account) ORDER BY 7 DESC NULLS LAST",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "% used"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "yellow",
+                      "value": 80
+                    },
+                    {
+                      "color": "red",
+                      "value": 100
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "account"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Account drill-down",
+                    "url": "/d/finops-account?var-account=${__value.raw}"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
+      "id": 11,
+      "type": "table",
+      "title": "Anomalies",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "finops-pg"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 31,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "finops-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT cloud, account_id AS account, service, start_day, end_day, impact, source, detected_at FROM anomalies WHERE cloud IN ($cloud) AND account_id IN ($account) AND coalesce(end_day,start_day) >= $__timeFrom()::date ORDER BY detected_at DESC",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "account"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Account drill-down",
+                    "url": "/d/finops-account?var-account=${__value.raw}"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
+      "id": 12,
+      "type": "table",
+      "title": "Sync health (last run per connection)",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "finops-pg"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 39,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "finops-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT c.name AS connection, c.cloud, s.status, s.rows, s.error, s.finished_at FROM (SELECT DISTINCT ON (connection_id) * FROM sync_runs ORDER BY connection_id, started_at DESC) s LEFT JOIN connections_public c ON c.id = s.connection_id ORDER BY s.finished_at DESC",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "status"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "ok": {
+                        "color": "green",
+                        "index": 0
+                      },
+                      "partial": {
+                        "color": "yellow",
+                        "index": 1
+                      },
+                      "error": {
+                        "color": "red",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
+      "id": 13,
+      "type": "table",
+      "title": "Rule status",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "finops-pg"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 39,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "finops-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT r.name AS rule, r.kind, a.cloud, a.account_id AS account, a.status, a.external_id, a.applied_at, a.error FROM rule_applications a JOIN rules_public r ON r.id=a.rule_id WHERE a.cloud IN ($cloud) AND a.account_id IN ($account) ORDER BY a.applied_at DESC",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "account"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Account drill-down",
+                    "url": "/d/finops-account?var-account=${__value.raw}"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
+      "id": 14,
+      "type": "text",
+      "title": "Ask the AI",
+      "gridPos": {
+        "x": 0,
+        "y": 47,
+        "w": 24,
+        "h": 5
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "Ask questions about this data from the CLI (read-only tools + SQL on a restricted role):\n\n```\nfinops ai ask \"Which 3 services grew most month over month across all clouds?\" [--notify slack-finops]\n```\n\nConfigure `ai.provider` (`openai` or `anthropic`) in the config file; keys come from `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`."
+      }
+    }
+  ],
+  "links": [
+    {
+      "title": "All clouds",
+      "type": "link",
+      "url": "/d/finops-all"
+    },
+    {
+      "title": "Cloud (all)",
+      "type": "link",
+      "url": "/d/finops-cloud"
+    }
+  ]
+}

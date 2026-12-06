@@ -31,11 +31,13 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/spf13/cobra"
 
 	"github.com/BlZvi/finops-dashboard/internal/core"
+	"github.com/BlZvi/finops-dashboard/internal/notify"
 	"github.com/BlZvi/finops-dashboard/internal/providers/aws"
 	"github.com/BlZvi/finops-dashboard/internal/providers/azure"
 	"github.com/BlZvi/finops-dashboard/internal/providers/gcp"
@@ -123,7 +125,6 @@ directly in your terminal. Supports exporting to CSV, JSON, PDF, S3, and Slack.`
 	rootCmd.Flags().StringVar(&cloud, "cloud", "aws", "Cloud provider: aws, azure, gcp, or all")
 	rootCmd.Flags().StringSliceVar(&roleARNs, "role-arns", nil, "Role ARNs for cross-account access")
 	rootCmd.Flags().StringVar(&webIdentityToken, "web-identity-token-file", "", "Web identity token file for K8s auth")
-	rootCmd.Flags().StringVarP(&configFile, "config-file", "C", "", "Path to config file (TOML, YAML, or JSON)")
 
 	// Azure-specific flags
 	rootCmd.Flags().StringVar(&azureSubscriptionID, "azure-subscription", "", "Azure subscription ID")
@@ -131,6 +132,11 @@ directly in your terminal. Supports exporting to CSV, JSON, PDF, S3, and Slack.`
 
 	// GCP-specific flags
 	rootCmd.Flags().StringVar(&gcpProjectID, "gcp-project", "", "GCP project ID")
+
+	// Platform commands (store, collector, rules, notify, AI, IAM)
+	rootCmd.AddCommand(platformCommands()...)
+	rootCmd.PersistentFlags().StringVarP(&configFile, "config-file", "C", "", "Path to config file (TOML, YAML, or JSON)")
+	rootCmd.PersistentPreRunE = applyConfigFile
 
 	// Version command
 	rootCmd.AddCommand(&cobra.Command{
@@ -283,6 +289,18 @@ func runCostDashboard(ctx context.Context, profilesToUse []string) error {
 	prevDates := formatDateRange(results)
 	currDates := "Current Period"
 	ui.PrintCostTable(results, prevDates, currDates)
+
+	if slackChannel != "" {
+		var sb strings.Builder
+		for _, r := range results {
+			if r.Success {
+				fmt.Fprintf(&sb, "%s %s: %.2f %s\n", r.Account.Cloud, r.Account.Name, r.CostData.CurrentPeriodCost, r.CostData.Currency)
+			}
+		}
+		if err := slackViaNotify(ctx, slackChannel, notify.Event{Type: notify.ReportWritten, Title: "FinOps cost summary", Text: sb.String()}); err != nil {
+			return fmt.Errorf("slack: %w", err)
+		}
+	}
 
 	return nil
 }
@@ -642,5 +660,82 @@ func runMultiCloudDashboard(ctx context.Context) error {
 			totalCurrent, totalPrevious, mom)
 	}
 
+	return nil
+}
+
+// applyConfigFile loads --config-file and uses its values as defaults for root flags
+// that were not set on the command line.
+func applyConfigFile(cmd *cobra.Command, args []string) error {
+	if configFile == "" {
+		return nil
+	}
+	cfg, err := loadPlatformConfig()
+	if err != nil {
+		return err
+	}
+	if err := cfg.Validate(); err != nil {
+		return err
+	}
+	set := func(name string) bool { f := cmd.Flags().Lookup(name); return f == nil || f.Changed }
+	if !set("profiles") && len(cfg.Profiles) > 0 {
+		profiles = cfg.Profiles
+	}
+	if !set("regions") && len(cfg.Regions) > 0 {
+		regions = cfg.Regions
+	}
+	if !set("combine") {
+		combine = cfg.Combine
+	}
+	if !set("time-range") && cfg.TimeRange != 0 {
+		timeRange = cfg.TimeRange
+	}
+	if !set("tag") && len(cfg.Tags) > 0 {
+		tags = cfg.Tags
+	}
+	if !set("trend") {
+		trend = cfg.Trend
+	}
+	if !set("audit") {
+		audit = cfg.Audit
+	}
+	if !set("report-name") && cfg.ReportName != "" {
+		reportName = cfg.ReportName
+	}
+	if !set("report-type") && len(cfg.ReportType) > 0 {
+		reportType = cfg.ReportType
+	}
+	if !set("dir") && cfg.Dir != "" {
+		outputDir = cfg.Dir
+	}
+	if !set("s3-bucket") && cfg.S3Bucket != "" {
+		s3Bucket = cfg.S3Bucket
+	}
+	if !set("s3-prefix") && cfg.S3Prefix != "" {
+		s3Prefix = cfg.S3Prefix
+	}
+	if !set("s3-profile") && cfg.S3Profile != "" {
+		s3Profile = cfg.S3Profile
+	}
+	if !set("slack") && cfg.SlackChannel != "" {
+		slackChannel = cfg.SlackChannel
+	}
+	if !set("cloud") && cfg.Cloud != "" {
+		cloud = cfg.Cloud
+	}
+	if !set("role-arns") && len(cfg.RoleARNs) > 0 {
+		roleARNs = cfg.RoleARNs
+	}
+	if !set("web-identity-token-file") && cfg.WebIdentityTokenFile != "" {
+		webIdentityToken = cfg.WebIdentityTokenFile
+	}
+	if !set("azure-subscription") && cfg.AzureSubscriptionID != "" {
+		azureSubscriptionID = cfg.AzureSubscriptionID
+	}
+	if !set("azure-tenant") && cfg.AzureTenantID != "" {
+		azureTenantID = cfg.AzureTenantID
+	}
+	if !set("gcp-project") && cfg.GCPProjectID != "" {
+		gcpProjectID = cfg.GCPProjectID
+	}
 	return nil
 }

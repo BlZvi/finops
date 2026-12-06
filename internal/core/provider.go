@@ -1,7 +1,10 @@
 // Package core contains cloud-agnostic types and interfaces for the FinOps dashboard.
 package core
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // CloudProvider is the interface that all cloud providers must implement.
 // This enables a unified API for AWS, Azure, and GCP.
@@ -61,4 +64,14 @@ type ProviderConfig struct {
 type ProviderFactory interface {
 	// CreateProvider creates a provider for the specified cloud.
 	CreateProvider(ctx context.Context, cloud Cloud, config ProviderConfig) (CloudProvider, error)
+}
+
+// CostCollector collects daily cost rows for the store.
+type CostCollector interface {
+	CollectDaily(ctx context.Context, accountID string, from, to time.Time) ([]CostRow, error)
+}
+
+// AnomalyLister lists provider-native cost anomalies.
+type AnomalyLister interface {
+	GetAnomalies(ctx context.Context, accountID string, from, to time.Time) ([]Anomaly, error)
 }

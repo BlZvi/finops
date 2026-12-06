@@ -5,8 +5,6 @@ import (
 	"context"
 	"fmt"
 
-	billing "cloud.google.com/go/billing/apiv1"
-	"cloud.google.com/go/billing/apiv1/billingpb"
 	"cloud.google.com/go/compute/metadata"
 	"google.golang.org/api/option"
 
@@ -15,16 +13,24 @@ import (
 
 // Provider implements core.CloudProvider for GCP.
 type Provider struct {
-	projectID       string
-	credentialsFile string
+	projectID    string
+	opts         []option.ClientOption
+	billingTable string
 }
 
 // NewProvider creates a new GCP provider.
 func NewProvider(ctx context.Context, projectID, credentialsFile string) (*Provider, error) {
-	return &Provider{
-		projectID:       projectID,
-		credentialsFile: credentialsFile,
-	}, nil
+	var opts []option.ClientOption
+	if credentialsFile != "" {
+		opts = append(opts, option.WithCredentialsFile(credentialsFile))
+	}
+	return NewProviderWithOptions(projectID, opts, ""), nil
+}
+
+// NewProviderWithOptions creates a GCP provider from prepared client options.
+// billingTable is the BigQuery billing export table (project.dataset.table).
+func NewProviderWithOptions(projectID string, opts []option.ClientOption, billingTable string) *Provider {
+	return &Provider{projectID: projectID, opts: opts, billingTable: billingTable}
 }
 
 // Cloud returns the cloud provider type.
@@ -64,81 +70,8 @@ func (p *Provider) GetAccounts(ctx context.Context) ([]core.Account, error) {
 
 // clientOptions returns options for creating GCP clients.
 func (p *Provider) clientOptions() []option.ClientOption {
-	var opts []option.ClientOption
-	if p.credentialsFile != "" {
-		opts = append(opts, option.WithCredentialsFile(p.credentialsFile))
-	}
-	return opts
+	return p.opts
 }
 
-// GetCostData retrieves cost data for a GCP project.
-// Note: Without BigQuery export, granular cost data is limited.
-// This implementation fetches the billing account info associated with the project.
-func (p *Provider) GetCostData(ctx context.Context, accountID string, filter core.CostFilter) (*core.CostData, error) {
-	c, err := billing.NewCloudBillingClient(ctx, p.clientOptions()...)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create billing client: %w", err)
-	}
-	defer c.Close()
-
-	// 1. Get Project Billing Info to find the Billing Account
-	info, err := c.GetProjectBillingInfo(ctx, &billingpb.GetProjectBillingInfoRequest{
-		Name: fmt.Sprintf("projects/%s", accountID),
-	})
-	if err != nil {
-		return nil, fmt.Errorf("failed to get project billing info: %w", err)
-	}
-
-	if !info.BillingEnabled {
-		return &core.CostData{
-			AccountID: accountID,
-			Currency:  "USD",
-		}, nil
-	}
-
-	// 2. Get Billing Account details
-	// Note: The standard Billing API doesn't provide "current month spend" directly
-	// like AWS Cost Explorer. That requires BigQuery.
-	// For now, we'll return a placeholder or require BigQuery config.
-
-	return &core.CostData{
-		AccountID:    accountID,
-		Currency:     "USD",
-		ServiceCosts: []core.ServiceCost{},
-		// Note: Real cost data requires BigQuery implementation
-	}, nil
-}
-
-// GetTrend retrieves cost trend data.
-func (p *Provider) GetTrend(ctx context.Context, accountID string, months int, tags map[string]string) ([]core.TrendPoint, error) {
-	// Placeholder: Requires BigQuery export
-	return []core.TrendPoint{}, nil
-}
-
-// GetBudgets retrieves budgets for a GCP billing account.
-func (p *Provider) GetBudgets(ctx context.Context, accountID string) ([]core.Budget, error) {
-	// Budgets API requires Billing Account ID, not Project ID.
-	// We first need to look up the billing account.
-	c, err := billing.NewCloudBillingClient(ctx, p.clientOptions()...)
-	if err != nil {
-		return nil, err
-	}
-	defer c.Close()
-
-	info, err := c.GetProjectBillingInfo(ctx, &billingpb.GetProjectBillingInfoRequest{
-		Name: fmt.Sprintf("projects/%s", accountID),
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	if !info.BillingEnabled {
-		return []core.Budget{}, nil
-	}
-
-	// Use Budget API client (separate from CloudBillingClient)
-	// budgetClient, err := budgets.NewBudgetClient(ctx, p.clientOptions()...)
-	// ... implementation requires cloud.google.com/go/billing/budgets/apiv1
-	// For now, returning empty list to avoid adding another dependency if not strictly needed yet.
-	return []core.Budget{}, nil
-}
+// Options returns the client options this provider was built with.
+func (p *Provider) Options() []option.ClientOption { return p.opts }

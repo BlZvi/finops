@@ -1,0 +1,144 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: FinOps dashboard member-account roles (reader always, writer optional).
+Parameters:
+  TrustedPrincipalArn:
+    Type: String
+    Description: ARN of the platform principal allowed to assume these roles.
+  ExternalId:
+    Type: String
+    NoEcho: true
+    MinLength: 8
+  ReportBucket:
+    Type: String
+    Default: ''
+    Description: Bucket for report_export uploads (writer; finops/* prefix only).
+  CreateWriter:
+    Type: String
+    AllowedValues: ['true', 'false']
+    Default: 'false'
+Conditions:
+  MakeWriter: !Equals [!Ref CreateWriter, 'true']
+  HasBucket: !Not [!Equals [!Ref ReportBucket, '']]
+Resources:
+  ReaderRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: FinOpsReader
+      MaxSessionDuration: 3600
+      Tags:
+        - Key: managed-by
+          Value: finops-dashboard
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Ref TrustedPrincipalArn
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                sts:ExternalId: !Ref ExternalId
+      Policies:
+        - PolicyName: finops-reader
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ce:GetCostAndUsage
+                  - ce:GetCostForecast
+                  - ce:GetDimensionValues
+                  - ce:GetTags
+                  - ce:GetAnomalies
+                  - ce:GetAnomalyMonitors
+                  - ce:GetAnomalySubscriptions
+                  - budgets:ViewBudget
+                  - sts:GetCallerIdentity
+                  - ec2:DescribeInstances
+                  - ec2:DescribeRegions
+                  - ec2:DescribeVolumes
+                  - ec2:DescribeAddresses
+                  - ec2:DescribeNatGateways
+                  - ec2:DescribeSnapshots
+                  - ec2:DescribeAvailabilityZones
+                  - rds:DescribeDBInstances
+                  - rds:ListTagsForResource
+                  - lambda:ListFunctions
+                  - lambda:ListTags
+                  - elasticloadbalancing:DescribeLoadBalancers
+                  - elasticloadbalancing:DescribeTags
+                  - ecs:ListClusters
+                  - ecs:ListServices
+                  - ecs:DescribeServices
+                Resource: '*'
+  WriterRole:
+    Type: AWS::IAM::Role
+    Condition: MakeWriter
+    Properties:
+      RoleName: FinOpsWriter
+      MaxSessionDuration: 3600
+      Tags:
+        - Key: managed-by
+          Value: finops-dashboard
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Ref TrustedPrincipalArn
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                sts:ExternalId: !Ref ExternalId
+      Policies:
+        - PolicyName: finops-writer
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: BudgetsFinopsOnly
+                Effect: Allow
+                Action:
+                  - budgets:ViewBudget
+                  - budgets:ModifyBudget
+                Resource: !Sub arn:${AWS::Partition}:budgets::${AWS::AccountId}:budget/finops-*
+              - Sid: AnomalyCreateTagged
+                Effect: Allow
+                Action:
+                  - ce:CreateAnomalyMonitor
+                  - ce:CreateAnomalySubscription
+                  - ce:TagResource
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    aws:RequestTag/managed-by: finops-dashboard
+              - Sid: AnomalyManageTagged
+                Effect: Allow
+                Action:
+                  - ce:UpdateAnomalyMonitor
+                  - ce:UpdateAnomalySubscription
+                  - ce:DeleteAnomalyMonitor
+                  - ce:DeleteAnomalySubscription
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/managed-by: finops-dashboard
+              - Sid: AnomalyList
+                Effect: Allow
+                Action:
+                  - ce:GetAnomalyMonitors
+                  - ce:GetAnomalySubscriptions
+                  - sts:GetCallerIdentity
+                Resource: '*'
+              - !If
+                - HasBucket
+                - Sid: ReportUpload
+                  Effect: Allow
+                  Action: s3:PutObject
+                  Resource: !Sub arn:${AWS::Partition}:s3:::${ReportBucket}/finops/*
+                - !Ref AWS::NoValue
+Outputs:
+  ReaderRoleArn:
+    Value: !GetAtt ReaderRole.Arn
+  WriterRoleArn:
+    Condition: MakeWriter
+    Value: !GetAtt WriterRole.Arn

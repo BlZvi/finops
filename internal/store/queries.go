@@ -1,0 +1,393 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/BlZvi/finops-dashboard/internal/core"
+)
+
+// Connection is a stored connection row.
+type Connection struct {
+	ID, Cloud, Name, Method, Mode string
+	Spec                          json.RawMessage
+	Secret                        string
+	Discover, Enabled             bool
+}
+
+const connCols = `id, cloud, name, method, mode, spec, coalesce(secret,''), discover, enabled`
+
+func scanConn(r pgx.Row) (Connection, error) {
+	var c Connection
+	err := r.Scan(&c.ID, &c.Cloud, &c.Name, &c.Method, &c.Mode, &c.Spec, &c.Secret, &c.Discover, &c.Enabled)
+	if err == pgx.ErrNoRows {
+		err = ErrNotFound
+	}
+	return c, err
+}
+
+// UpsertConnection inserts or updates by name.
+func (s *Store) UpsertConnection(ctx context.Context, c Connection) error {
+	_, err := s.Pool.Exec(ctx, `INSERT INTO connections (id,cloud,name,method,mode,spec,secret,discover,enabled)
+		VALUES ($1,$2,$3,$4,$5,$6,NULLIF($7,''),$8,$9)
+		ON CONFLICT (name) DO UPDATE SET cloud=$2, method=$4, mode=$5, spec=$6, secret=NULLIF($7,''), discover=$8, enabled=$9`,
+		c.ID, c.Cloud, c.Name, c.Method, c.Mode, c.Spec, c.Secret, c.Discover, c.Enabled)
+	return err
+}
+
+// GetConnection returns a connection by name.
+func (s *Store) GetConnection(ctx context.Context, name string) (Connection, error) {
+	return scanConn(s.Pool.QueryRow(ctx, `SELECT `+connCols+` FROM connections WHERE name=$1`, name))
+}
+
+// GetConnectionByID returns a connection by id.
+func (s *Store) GetConnectionByID(ctx context.Context, id string) (Connection, error) {
+	return scanConn(s.Pool.QueryRow(ctx, `SELECT `+connCols+` FROM connections WHERE id=$1`, id))
+}
+
+// ListConnections lists connections; mode "" means all; onlyEnabled filters.
+func (s *Store) ListConnections(ctx context.Context, mode string, onlyEnabled bool) ([]Connection, error) {
+	rows, err := s.Pool.Query(ctx, `SELECT `+connCols+` FROM connections
+		WHERE ($1='' OR mode=$1) AND (NOT $2 OR enabled) ORDER BY name`, mode, onlyEnabled)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Connection
+	for rows.Next() {
+		c, err := scanConn(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// DeleteConnection removes a connection by name.
+func (s *Store) DeleteConnection(ctx context.Context, name string) error {
+	_, err := s.Pool.Exec(ctx, `DELETE FROM connections WHERE name=$1`, name)
+	return err
+}
+
+// Account is a stored account row.
+type Account struct {
+	Cloud, ID, Name, ConnectionID, WriteConnectionID, ParentID string
+	Tags                                                       map[string]string
+}
+
+// UpsertAccount stores an account discovered or configured by a connection.
+// mode "read" sets connection_id; "write" sets write_connection_id.
+func (s *Store) UpsertAccount(ctx context.Context, a Account, mode string) error {
+	tags, _ := json.Marshal(a.Tags)
+	if a.Tags == nil {
+		tags = []byte("{}")
+	}
+	if mode == "write" {
+		_, err := s.Pool.Exec(ctx, `INSERT INTO accounts (cloud,account_id,name,write_connection_id,parent_id,tags)
+			VALUES ($1,$2,$3,$4,NULLIF($5,''),$6)
+			ON CONFLICT (cloud,account_id) DO UPDATE SET write_connection_id=$4`,
+			a.Cloud, a.ID, a.Name, a.ConnectionID, a.ParentID, tags)
+		return err
+	}
+	_, err := s.Pool.Exec(ctx, `INSERT INTO accounts (cloud,account_id,name,connection_id,parent_id,tags)
+		VALUES ($1,$2,$3,$4,NULLIF($5,''),$6)
+		ON CONFLICT (cloud,account_id) DO UPDATE SET name=$3, connection_id=$4, parent_id=NULLIF($5,''), tags=$6`,
+		a.Cloud, a.ID, a.Name, a.ConnectionID, a.ParentID, tags)
+	return err
+}
+
+// ListAccounts returns all accounts.
+func (s *Store) ListAccounts(ctx context.Context) ([]Account, error) {
+	rows, err := s.Pool.Query(ctx, `SELECT cloud, account_id, name, coalesce(connection_id,''),
+		coalesce(write_connection_id,''), coalesce(parent_id,''), tags FROM accounts ORDER BY cloud, account_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Account
+	for rows.Next() {
+		var a Account
+		if err := rows.Scan(&a.Cloud, &a.ID, &a.Name, &a.ConnectionID, &a.WriteConnectionID, &a.ParentID, &a.Tags); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// TouchAccount sets last_synced_at.
+func (s *Store) TouchAccount(ctx context.Context, cloud, id string) error {
+	_, err := s.Pool.Exec(ctx, `UPDATE accounts SET last_synced_at=now() WHERE cloud=$1 AND account_id=$2`, cloud, id)
+	return err
+}
+
+// ReplaceCosts deletes rows with day >= from for the account, then copies the new ones, atomically.
+func (s *Store) ReplaceCosts(ctx context.Context, cloud, account string, from time.Time, rows []core.CostRow) error {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `DELETE FROM cost_daily WHERE cloud=$1 AND account_id=$2 AND day >= $3`, cloud, account, from); err != nil {
+		return err
+	}
+	// Collapse duplicate keys (same PK) by summing, so COPY cannot violate the PK.
+	type key struct {
+		day                string
+		svc, region, usage string
+		tags               string
+	}
+	agg := map[key]*core.CostRow{}
+	var order []key
+	for i := range rows {
+		r := rows[i]
+		tj, _ := json.Marshal(r.Tags)
+		if r.Tags == nil {
+			tj = []byte("{}")
+		}
+		k := key{r.Day.Format("2006-01-02"), r.Service, r.Region, r.UsageType, string(tj)}
+		if e, ok := agg[k]; ok {
+			e.Cost += r.Cost
+			continue
+		}
+		agg[k] = &r
+		order = append(order, k)
+	}
+	data := make([][]any, 0, len(order))
+	for _, k := range order {
+		r := agg[k]
+		if r.Day.Before(from) {
+			continue
+		}
+		cur := r.Currency
+		if cur == "" {
+			cur = "USD"
+		}
+		data = append(data, []any{r.Day, cloud, account, k.svc, k.region, k.usage, []byte(k.tags), r.Cost, cur})
+	}
+	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"cost_daily"},
+		[]string{"day", "cloud", "account_id", "service", "region", "usage_type", "tags", "cost", "currency"},
+		pgx.CopyFromRows(data)); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// SyncRun is a recorded sync outcome.
+type SyncRun struct {
+	ConnectionID string
+	Started      time.Time
+	Status       string
+	Error        string
+	Rows         int
+}
+
+// InsertSyncRun records a run finished now.
+func (s *Store) InsertSyncRun(ctx context.Context, r SyncRun) error {
+	_, err := s.Pool.Exec(ctx, `INSERT INTO sync_runs (connection_id, started_at, finished_at, status, error, rows)
+		VALUES ($1,$2,now(),$3,NULLIF($4,''),$5)`, r.ConnectionID, r.Started, r.Status, r.Error, r.Rows)
+	return err
+}
+
+// LastSync returns the latest finished sync time (zero if none).
+func (s *Store) LastSync(ctx context.Context) (time.Time, error) {
+	var t *time.Time
+	if err := s.Pool.QueryRow(ctx, `SELECT max(finished_at) FROM sync_runs`).Scan(&t); err != nil {
+		return time.Time{}, err
+	}
+	if t == nil {
+		return time.Time{}, nil
+	}
+	return *t, nil
+}
+
+// SaveBudgets appends a snapshot of budgets.
+func (s *Store) SaveBudgets(ctx context.Context, cloud, account string, bs []core.Budget) error {
+	for _, b := range bs {
+		if _, err := s.Pool.Exec(ctx, `INSERT INTO budgets_snapshot (cloud,account_id,name,limit_amount,actual,forecast,currency)
+			VALUES ($1,$2,$3,$4,$5,$6,$7)`, cloud, account, b.Name, b.Limit, b.Actual, b.Forecast, b.Currency); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// SaveAnomalies upserts anomalies and returns those that were new.
+func (s *Store) SaveAnomalies(ctx context.Context, cloud, account string, as []core.Anomaly) ([]core.Anomaly, error) {
+	var fresh []core.Anomaly
+	for _, a := range as {
+		tag, err := s.Pool.Exec(ctx, `INSERT INTO anomalies (id,cloud,account_id,service,start_day,end_day,impact,source)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (id) DO NOTHING`,
+			a.ID, cloud, account, a.Service, a.StartDay, a.EndDay, a.Impact, a.Source)
+		if err != nil {
+			return nil, err
+		}
+		if tag.RowsAffected() > 0 {
+			fresh = append(fresh, a)
+		}
+	}
+	return fresh, nil
+}
+
+// DailyServiceCosts returns service-level (non-tag) daily cost series for the account since from.
+func (s *Store) DailyServiceCosts(ctx context.Context, cloud, account string, from time.Time) (map[string]map[string]float64, error) {
+	rows, err := s.Pool.Query(ctx, `SELECT service, day::text, sum(cost)::float8 FROM cost_daily
+		WHERE cloud=$1 AND account_id=$2 AND day>=$3 AND usage_type NOT LIKE 'tag:%'
+		GROUP BY 1,2`, cloud, account, from)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]map[string]float64{}
+	for rows.Next() {
+		var svc, day string
+		var c float64
+		if err := rows.Scan(&svc, &day, &c); err != nil {
+			return nil, err
+		}
+		if out[svc] == nil {
+			out[svc] = map[string]float64{}
+		}
+		out[svc][day] = c
+	}
+	return out, rows.Err()
+}
+
+// Rule is a stored rule.
+type Rule struct {
+	ID, Name, Kind string
+	Target, Params json.RawMessage
+	Enabled        bool
+}
+
+// UpsertRule inserts or updates by name and returns the stored rule.
+func (s *Store) UpsertRule(ctx context.Context, r Rule) (Rule, error) {
+	err := s.Pool.QueryRow(ctx, `INSERT INTO rules (id,name,kind,target,params,enabled) VALUES ($1,$2,$3,$4,$5,$6)
+		ON CONFLICT (name) DO UPDATE SET kind=$3, target=$4, params=$5, enabled=$6
+		RETURNING id`, r.ID, r.Name, r.Kind, r.Target, r.Params, r.Enabled).Scan(&r.ID)
+	return r, err
+}
+
+// ListRules lists rules.
+func (s *Store) ListRules(ctx context.Context) ([]Rule, error) {
+	rows, err := s.Pool.Query(ctx, `SELECT id,name,kind,target,params,enabled FROM rules ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Rule
+	for rows.Next() {
+		var r Rule
+		if err := rows.Scan(&r.ID, &r.Name, &r.Kind, &r.Target, &r.Params, &r.Enabled); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// GetRule returns a rule by name.
+func (s *Store) GetRule(ctx context.Context, name string) (Rule, error) {
+	var r Rule
+	err := s.Pool.QueryRow(ctx, `SELECT id,name,kind,target,params,enabled FROM rules WHERE name=$1`, name).
+		Scan(&r.ID, &r.Name, &r.Kind, &r.Target, &r.Params, &r.Enabled)
+	if err == pgx.ErrNoRows {
+		err = ErrNotFound
+	}
+	return r, err
+}
+
+// DeleteRule removes a rule (applications cascade).
+func (s *Store) DeleteRule(ctx context.Context, name string) error {
+	_, err := s.Pool.Exec(ctx, `DELETE FROM rules WHERE name=$1`, name)
+	return err
+}
+
+// Application is a rule application record.
+type Application struct {
+	RuleID, Cloud, AccountID, ExternalID, Status, Error string
+}
+
+// SaveApplication upserts an application.
+func (s *Store) SaveApplication(ctx context.Context, a Application) error {
+	_, err := s.Pool.Exec(ctx, `INSERT INTO rule_applications (rule_id,cloud,account_id,external_id,status,error)
+		VALUES ($1,$2,$3,$4,$5,NULLIF($6,''))
+		ON CONFLICT (rule_id,cloud,account_id) DO UPDATE SET external_id=$4,status=$5,error=NULLIF($6,''),applied_at=now()`,
+		a.RuleID, a.Cloud, a.AccountID, a.ExternalID, a.Status, a.Error)
+	return err
+}
+
+// ListApplications lists applications for a rule.
+func (s *Store) ListApplications(ctx context.Context, ruleID string) ([]Application, error) {
+	rows, err := s.Pool.Query(ctx, `SELECT rule_id,cloud,account_id,external_id,status,coalesce(error,'')
+		FROM rule_applications WHERE rule_id=$1`, ruleID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Application
+	for rows.Next() {
+		var a Application
+		if err := rows.Scan(&a.RuleID, &a.Cloud, &a.AccountID, &a.ExternalID, &a.Status, &a.Error); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// DeleteApplication removes one application record.
+func (s *Store) DeleteApplication(ctx context.Context, ruleID, cloud, account string) error {
+	_, err := s.Pool.Exec(ctx, `DELETE FROM rule_applications WHERE rule_id=$1 AND cloud=$2 AND account_id=$3`, ruleID, cloud, account)
+	return err
+}
+
+// Channel is a notification channel row.
+type Channel struct {
+	ID, Name, Kind, Secret string
+	Config                 json.RawMessage
+	Events                 []string
+}
+
+// UpsertChannel inserts or updates by name.
+func (s *Store) UpsertChannel(ctx context.Context, c Channel) error {
+	if c.Events == nil {
+		c.Events = []string{}
+	}
+	if c.Config == nil {
+		c.Config = json.RawMessage("{}")
+	}
+	_, err := s.Pool.Exec(ctx, `INSERT INTO notification_channels (id,name,kind,secret,config,events) VALUES ($1,$2,$3,NULLIF($4,''),$5,$6)
+		ON CONFLICT (name) DO UPDATE SET kind=$3, secret=NULLIF($4,''), config=$5, events=$6`,
+		c.ID, c.Name, c.Kind, c.Secret, c.Config, c.Events)
+	return err
+}
+
+// ListChannels lists channels.
+func (s *Store) ListChannels(ctx context.Context) ([]Channel, error) {
+	rows, err := s.Pool.Query(ctx, `SELECT id,name,kind,coalesce(secret,''),config,events FROM notification_channels ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Channel
+	for rows.Next() {
+		var c Channel
+		if err := rows.Scan(&c.ID, &c.Name, &c.Kind, &c.Secret, &c.Config, &c.Events); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// SaveAIRun records an AI run.
+func (s *Store) SaveAIRun(ctx context.Context, question, model, answer string, sqlLog any) error {
+	b, _ := json.Marshal(sqlLog)
+	_, err := s.Pool.Exec(ctx, `INSERT INTO ai_runs (question,model,answer,sql_log) VALUES ($1,$2,$3,$4)`, question, model, answer, b)
+	return err
+}

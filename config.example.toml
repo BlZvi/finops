@@ -116,3 +116,203 @@ required_tags = ["Name", "Environment", "Owner", "CostCenter"]
 # - Combined cost totals
 # - Per-cloud MoM (Month-over-Month) changes
 # - Aggregated audit findings
+
+# ============================================
+# Platform (finops sync / serve / rules / ai)
+# ============================================
+# Cost-allocation tag/label keys collected as extra breakdowns
+cost_tag_keys = ["Environment", "Team", "Owner", "CostCenter"]
+# Cron for `finops serve`: sync, then rule reconciliation
+sync_schedule = "0 */6 * * *"
+
+[ai]
+provider = "openai"            # openai | anthropic (keys: OPENAI_API_KEY / ANTHROPIC_API_KEY)
+base_url = "https://api.openai.com/v1"  # Azure OpenAI, Ollama, vLLM, LiteLLM also work
+model = "gpt-4o"
+
+[[notify]]
+name = "slack-finops"
+kind = "slack_bot"             # slack_webhook | slack_bot | webhook
+secret = "env:SLACK_BOT_TOKEN" # secrets must be env:VAR or file:/path
+channel = "#finops"
+events = ["budget.threshold", "anomaly.detected", "sync.failed"]
+
+# Secrets in connections must be env:VAR or file:/path. Read and write use separate connections.
+
+# ---- AWS ----
+[[connections]]
+cloud = "aws"
+name = "aws-default"
+method = "default_chain"   # env, IMDS, ECS, IRSA, Pod Identity
+
+[[connections]]
+cloud = "aws"
+name = "aws-profile"
+method = "profile"   # SSO / credential_process / source_profile
+[connections.params]
+profile = "production"
+
+[[connections]]
+cloud = "aws"
+name = "aws-keys"
+method = "static_keys"
+[connections.secret]
+access_key_id = "env:AWS_ACCESS_KEY_ID"
+secret_access_key = "env:AWS_SECRET_ACCESS_KEY"
+# session_token = "env:AWS_SESSION_TOKEN"
+
+[[connections]]
+cloud = "aws"
+name = "aws-assume"
+method = "assume_role"
+[connections.params]
+role_arn = "arn:aws:iam::111111111111:role/FinOpsReader"
+external_id = "change-me-external-id"
+session_name = "finops"
+# source = "aws-profile"     # use another connection as base credentials
+# mfa_serial = "arn:aws:iam::222222222222:mfa/me"   # CLI only
+
+[[connections]]
+cloud = "aws"
+name = "aws-chain"
+method = "role_chain"
+[connections.params]
+role_arns = "arn:aws:iam::222222222222:role/Hub,arn:aws:iam::111111111111:role/FinOpsReader"
+
+[[connections]]
+cloud = "aws"
+name = "aws-web-identity"
+method = "web_identity"
+[connections.params]
+role_arn = "arn:aws:iam::111111111111:role/FinOpsReader"
+token_file = "/var/run/secrets/eks.amazonaws.com/serviceaccount/token"
+
+[[connections]]
+cloud = "aws"
+name = "aws-org"
+method = "organization"
+discover = true
+[connections.params]
+base_method = "profile"      # any method above, run in the management account
+profile = "management"
+member_role_name = "FinOpsReader"
+external_id = "change-me-external-id"
+
+[[connections]]
+cloud = "aws"
+name = "aws-org-writer"
+method = "organization"
+mode = "write"
+discover = true
+[connections.params]
+profile = "management"
+member_role_name = "FinOpsWriter"
+external_id = "change-me-external-id"
+
+# ---- Azure ----
+[[connections]]
+cloud = "azure"
+name = "az-secret"
+method = "client_secret"
+[connections.params]
+tenant_id = "00000000-0000-0000-0000-000000000000"
+client_id = "00000000-0000-0000-0000-000000000000"
+subscription_id = "00000000-0000-0000-0000-000000000000"
+[connections.secret]
+client_secret = "env:AZURE_CLIENT_SECRET"
+
+[[connections]]
+cloud = "azure"
+name = "az-cert"
+method = "client_certificate"
+[connections.params]
+tenant_id = "00000000-0000-0000-0000-000000000000"
+client_id = "00000000-0000-0000-0000-000000000000"
+subscription_id = "00000000-0000-0000-0000-000000000000"
+[connections.secret]
+certificate_pem = "file:/etc/finops/azure-cert.pem"
+# certificate_password = "env:AZURE_CERT_PASSWORD"
+
+[[connections]]
+cloud = "azure"
+name = "az-mi"
+method = "managed_identity"
+discover = true
+# [connections.params]  client_id = "..."   # user-assigned identity
+
+[[connections]]
+cloud = "azure"
+name = "az-wi"
+method = "workload_identity"
+discover = true   # AKS env defaults
+
+[[connections]]
+cloud = "azure"
+name = "az-from-aws"
+method = "federated_aws"
+[connections.params]
+tenant_id = "00000000-0000-0000-0000-000000000000"
+client_id = "00000000-0000-0000-0000-000000000000"
+subscription_id = "00000000-0000-0000-0000-000000000000"
+
+[[connections]]
+cloud = "azure"
+name = "az-from-gcp"
+method = "federated_gcp"
+[connections.params]
+tenant_id = "00000000-0000-0000-0000-000000000000"
+client_id = "00000000-0000-0000-0000-000000000000"
+subscription_id = "00000000-0000-0000-0000-000000000000"
+
+[[connections]]
+cloud = "azure"
+name = "az-cli"
+method = "azure_cli"
+discover = true
+# discover = every subscription; narrow with management_group
+# [connections.params]  management_group = "mg-prod"
+
+[[connections]]
+cloud = "azure"
+name = "az-default"
+method = "default"
+[connections.params]
+subscription_id = "00000000-0000-0000-0000-000000000000"
+
+# ---- GCP ----
+[[connections]]
+cloud = "gcp"
+name = "gcp-adc"
+method = "adc"
+[connections.params]
+project_id = "my-project"
+billing_export_table = "my-billing-project.billing.gcp_billing_export_v1_XXXXXX_XXXXXX_XXXXXX"
+
+[[connections]]
+cloud = "gcp"
+name = "gcp-key"
+method = "service_account_key"
+discover = true
+[connections.params]
+parent = "organizations/123456789"
+billing_export_table = "my-billing-project.billing.gcp_billing_export_v1_XXXXXX_XXXXXX_XXXXXX"
+[connections.secret]
+key_json = "file:/etc/finops/gcp-key.json"
+
+[[connections]]
+cloud = "gcp"
+name = "gcp-impersonate"
+method = "impersonation"
+[connections.params]
+target_service_account = "finops-reader@my-project.iam.gserviceaccount.com"
+project_id = "my-project"
+# source = "gcp-adc"; delegates = "a@x.iam.gserviceaccount.com,b@x.iam.gserviceaccount.com"
+
+[[connections]]
+cloud = "gcp"
+name = "gcp-wif"
+method = "workload_identity_federation"
+[connections.params]
+project_id = "my-project"
+[connections.secret]
+external_account_json = "file:/etc/finops/wif-credential-config.json"   # from `gcloud iam workload-identity-pools create-cred-config`

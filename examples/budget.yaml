@@ -1,0 +1,13 @@
+name: prod-monthly-budget
+kind: budget
+target:
+  clouds: [aws, azure, gcp]
+  accounts: ["*"]
+  account_tags: {}
+params:
+  amount: 5000
+  currency: USD
+  period: monthly
+  thresholds: [50, 80, 100]
+  forecast_threshold: 100
+  emails: [finops@example.com]

@@ -4,11 +4,13 @@ package azure
 import (
 	"context"
 	"fmt"
+	"sort"
 	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
-	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/costmanagement/armcostmanagement"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/consumption/armconsumption"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/costmanagement/armcostmanagement/v2"
 
 	"github.com/BlZvi/finops-dashboard/internal/core"
 )
@@ -46,11 +48,14 @@ func NewProvider(ctx context.Context, cfg AuthConfig) (*Provider, error) {
 		return nil, fmt.Errorf("failed to create Azure credential: %w", err)
 	}
 
-	return &Provider{
-		subscriptionID: cfg.SubscriptionID,
-		tenantID:       cfg.TenantID,
-		credential:     cred,
-	}, nil
+	p := NewProviderWithCredential(cred, cfg.SubscriptionID)
+	p.tenantID = cfg.TenantID
+	return p, nil
+}
+
+// NewProviderWithCredential creates an Azure provider from an existing credential.
+func NewProviderWithCredential(cred azcore.TokenCredential, subscriptionID string) *Provider {
+	return &Provider{subscriptionID: subscriptionID, credential: cred}
 }
 
 // Cloud returns the cloud provider type.
@@ -140,20 +145,24 @@ func (p *Provider) GetCostData(ctx context.Context, accountID string, filter cor
 		Currency:            "USD",
 	}
 
-	// Parse results
-	if result.Properties != nil && result.Properties.Rows != nil {
-		for _, row := range result.Properties.Rows {
-			if len(row) >= 2 {
-				costData.CurrentPeriodCost += toFloat(row[0])
-				serviceName := toString(row[1])
-				if serviceName != "" {
-					costData.ServiceCosts = append(costData.ServiceCosts, core.ServiceCost{
-						ServiceName: serviceName,
-						Cost:        toFloat(row[0]),
-						Currency:    "USD",
-					})
-				}
+	// Parse results by column name
+	if result.Properties != nil {
+		rows, perr := parseUsage(result.Properties.Columns, result.Properties.Rows, "")
+		if perr != nil {
+			return nil, perr
+		}
+		totals := map[string]float64{}
+		for _, r := range rows {
+			costData.CurrentPeriodCost += r.Cost
+			if r.Currency != "" {
+				costData.Currency = r.Currency
 			}
+			if r.Service != "" {
+				totals[r.Service] += r.Cost
+			}
+		}
+		for svc, c := range totals {
+			costData.ServiceCosts = append(costData.ServiceCosts, core.ServiceCost{ServiceName: svc, Cost: c, Currency: costData.Currency})
 		}
 	}
 
@@ -199,14 +208,23 @@ func (p *Provider) GetTrend(ctx context.Context, accountID string, months int, t
 	}
 
 	var trend []core.TrendPoint
-	if result.Properties != nil && result.Properties.Rows != nil {
-		for _, row := range result.Properties.Rows {
-			if len(row) >= 2 {
-				trend = append(trend, core.TrendPoint{
-					Period: toString(row[1]), // Date column
-					Cost:   toFloat(row[0]),
-				})
+	if result.Properties != nil {
+		rows, perr := parseUsage(result.Properties.Columns, result.Properties.Rows, "")
+		if perr != nil {
+			return nil, perr
+		}
+		byMonth := map[string]float64{}
+		var order []string
+		for _, r := range rows {
+			k := r.Day.Format("2006-01")
+			if _, ok := byMonth[k]; !ok {
+				order = append(order, k)
 			}
+			byMonth[k] += r.Cost
+		}
+		sort.Strings(order)
+		for _, k := range order {
+			trend = append(trend, core.TrendPoint{Period: k, Cost: byMonth[k]})
 		}
 	}
 
@@ -215,9 +233,22 @@ func (p *Provider) GetTrend(ctx context.Context, accountID string, months int, t
 
 // GetBudgets retrieves budgets for an Azure subscription.
 func (p *Provider) GetBudgets(ctx context.Context, accountID string) ([]core.Budget, error) {
-	// Azure Budgets API requires armconsumption client
-	// For now, return empty list - can be extended
-	return []core.Budget{}, nil
+	client, err := armconsumption.NewBudgetsClient(p.credential, nil)
+	if err != nil {
+		return nil, err
+	}
+	pager := client.NewListPager("/subscriptions/"+accountID, nil)
+	out := []core.Budget{}
+	for pager.More() {
+		page, err := pager.NextPage(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, b := range page.Value {
+			out = append(out, budgetFromAPI(b))
+		}
+	}
+	return out, nil
 }
 
 // Helper functions
@@ -246,3 +277,6 @@ func toString(v interface{}) string {
 	}
 	return fmt.Sprintf("%v", v)
 }
+
+// Credential returns the underlying token credential.
+func (p *Provider) Credential() azcore.TokenCredential { return p.credential }
