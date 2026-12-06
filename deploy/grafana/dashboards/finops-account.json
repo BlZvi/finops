@@ -43,8 +43,8 @@
           "type": "grafana-postgresql-datasource",
           "uid": "finops-pg"
         },
-        "definition": "SELECT name || ' (' || account_id || ')' AS __text, account_id AS __value FROM accounts WHERE cloud IN ($cloud) ORDER BY 1",
-        "query": "SELECT name || ' (' || account_id || ')' AS __text, account_id AS __value FROM accounts WHERE cloud IN ($cloud) ORDER BY 1",
+        "definition": "SELECT name || ' (' || account_id || ')' AS __text, account_id AS __value FROM accounts WHERE cloud IN (${cloud:singlequote}) ORDER BY 1",
+        "query": "SELECT name || ' (' || account_id || ')' AS __text, account_id AS __value FROM accounts WHERE cloud IN (${cloud:singlequote}) ORDER BY 1",
         "refresh": 2,
         "sort": 1,
         "multi": false,
@@ -59,8 +59,8 @@
           "type": "grafana-postgresql-datasource",
           "uid": "finops-pg"
         },
-        "definition": "SELECT DISTINCT service FROM cost_daily WHERE cloud IN ($cloud) AND account_id IN ($account) AND usage_type NOT LIKE 'tag:%' ORDER BY 1",
-        "query": "SELECT DISTINCT service FROM cost_daily WHERE cloud IN ($cloud) AND account_id IN ($account) AND usage_type NOT LIKE 'tag:%' ORDER BY 1",
+        "definition": "SELECT DISTINCT service FROM cost_daily WHERE cloud IN (${cloud:singlequote}) AND account_id IN (${account:singlequote}) AND usage_type NOT LIKE 'tag:%' ORDER BY 1",
+        "query": "SELECT DISTINCT service FROM cost_daily WHERE cloud IN (${cloud:singlequote}) AND account_id IN (${account:singlequote}) AND usage_type NOT LIKE 'tag:%' ORDER BY 1",
         "refresh": 2,
         "sort": 1,
         "multi": true,
@@ -79,8 +79,8 @@
           "type": "grafana-postgresql-datasource",
           "uid": "finops-pg"
         },
-        "definition": "SELECT DISTINCT region FROM cost_daily WHERE cloud IN ($cloud) AND account_id IN ($account) AND usage_type NOT LIKE 'tag:%' ORDER BY 1",
-        "query": "SELECT DISTINCT region FROM cost_daily WHERE cloud IN ($cloud) AND account_id IN ($account) AND usage_type NOT LIKE 'tag:%' ORDER BY 1",
+        "definition": "SELECT DISTINCT region FROM cost_daily WHERE cloud IN (${cloud:singlequote}) AND account_id IN (${account:singlequote}) AND usage_type NOT LIKE 'tag:%' ORDER BY 1",
+        "query": "SELECT DISTINCT region FROM cost_daily WHERE cloud IN (${cloud:singlequote}) AND account_id IN (${account:singlequote}) AND usage_type NOT LIKE 'tag:%' ORDER BY 1",
         "refresh": 2,
         "sort": 1,
         "multi": true,
@@ -119,8 +119,8 @@
           "type": "grafana-postgresql-datasource",
           "uid": "finops-pg"
         },
-        "definition": "SELECT DISTINCT tags->>'$tag_key' FROM cost_daily WHERE usage_type = 'tag:' || '$tag_key' ORDER BY 1",
-        "query": "SELECT DISTINCT tags->>'$tag_key' FROM cost_daily WHERE usage_type = 'tag:' || '$tag_key' ORDER BY 1",
+        "definition": "SELECT '' AS tag_value UNION SELECT DISTINCT tags->>'$tag_key' FROM cost_daily WHERE usage_type = 'tag:' || '$tag_key' ORDER BY 1",
+        "query": "SELECT '' AS tag_value UNION SELECT DISTINCT tags->>'$tag_key' FROM cost_daily WHERE usage_type = 'tag:' || '$tag_key' ORDER BY 1",
         "refresh": 2,
         "sort": 1,
         "multi": true,
@@ -187,14 +187,18 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT coalesce(sum(cost),0) FROM cost_daily WHERE day >= date_trunc('month', now())::date AND day <= now()::date AND cloud IN ($cloud) AND account_id IN ($account) AND service IN ($service) AND (region IN ($region) OR usage_type LIKE 'tag:%') AND CASE WHEN '$tag_key'='none' THEN usage_type NOT LIKE 'tag:%' ELSE (usage_type='tag:'||'$tag_key' AND tags->>'$tag_key' IN ($tag_value)) END",
+          "rawSql": "SELECT coalesce(sum(cost),0) FROM cost_daily WHERE day >= date_trunc('month', now())::date AND day <= now()::date AND cloud IN (${cloud:singlequote}) AND account_id IN (${account:singlequote}) AND service IN (${service:singlequote}) AND (region IN (${region:singlequote}) OR usage_type LIKE 'tag:%') AND CASE WHEN '$tag_key'='none' THEN usage_type NOT LIKE 'tag:%' ELSE (usage_type='tag:'||'$tag_key' AND tags->>'$tag_key' = ANY(ARRAY[${tag_value:singlequote}]::text[])) END",
           "refId": "A"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "currencyUSD",
-          "decimals": 0
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
         },
         "overrides": []
       },
@@ -232,14 +236,18 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT coalesce(sum(cost),0) FROM cost_daily WHERE day >= date_trunc('month', now() - interval '1 month')::date AND day < date_trunc('month', now())::date AND cloud IN ($cloud) AND account_id IN ($account) AND service IN ($service) AND (region IN ($region) OR usage_type LIKE 'tag:%') AND CASE WHEN '$tag_key'='none' THEN usage_type NOT LIKE 'tag:%' ELSE (usage_type='tag:'||'$tag_key' AND tags->>'$tag_key' IN ($tag_value)) END",
+          "rawSql": "SELECT coalesce(sum(cost),0) FROM cost_daily WHERE day >= date_trunc('month', now() - interval '1 month')::date AND day < date_trunc('month', now())::date AND cloud IN (${cloud:singlequote}) AND account_id IN (${account:singlequote}) AND service IN (${service:singlequote}) AND (region IN (${region:singlequote}) OR usage_type LIKE 'tag:%') AND CASE WHEN '$tag_key'='none' THEN usage_type NOT LIKE 'tag:%' ELSE (usage_type='tag:'||'$tag_key' AND tags->>'$tag_key' = ANY(ARRAY[${tag_value:singlequote}]::text[])) END",
           "refId": "A"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "currencyUSD",
-          "decimals": 0
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
         },
         "overrides": []
       },
@@ -277,14 +285,18 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH c AS (SELECT coalesce(sum(cost),0) v FROM cost_daily WHERE day >= date_trunc('month', now())::date AND day <= now()::date AND cloud IN ($cloud) AND account_id IN ($account) AND service IN ($service) AND (region IN ($region) OR usage_type LIKE 'tag:%') AND CASE WHEN '$tag_key'='none' THEN usage_type NOT LIKE 'tag:%' ELSE (usage_type='tag:'||'$tag_key' AND tags->>'$tag_key' IN ($tag_value)) END), p AS (SELECT coalesce(sum(cost),0) v FROM cost_daily WHERE day >= date_trunc('month', now() - interval '1 month')::date AND day < date_trunc('month', now() - interval '1 month')::date + (now()::date - date_trunc('month', now())::date + 1) AND cloud IN ($cloud) AND account_id IN ($account) AND service IN ($service) AND (region IN ($region) OR usage_type LIKE 'tag:%') AND CASE WHEN '$tag_key'='none' THEN usage_type NOT LIKE 'tag:%' ELSE (usage_type='tag:'||'$tag_key' AND tags->>'$tag_key' IN ($tag_value)) END) SELECT CASE WHEN p.v=0 THEN NULL ELSE round(((c.v-p.v)/p.v*100)::numeric,1) END FROM c, p",
+          "rawSql": "WITH c AS (SELECT coalesce(sum(cost),0) v FROM cost_daily WHERE day >= date_trunc('month', now())::date AND day <= now()::date AND cloud IN (${cloud:singlequote}) AND account_id IN (${account:singlequote}) AND service IN (${service:singlequote}) AND (region IN (${region:singlequote}) OR usage_type LIKE 'tag:%') AND CASE WHEN '$tag_key'='none' THEN usage_type NOT LIKE 'tag:%' ELSE (usage_type='tag:'||'$tag_key' AND tags->>'$tag_key' = ANY(ARRAY[${tag_value:singlequote}]::text[])) END), p AS (SELECT coalesce(sum(cost),0) v FROM cost_daily WHERE day >= date_trunc('month', now() - interval '1 month')::date AND day < date_trunc('month', now() - interval '1 month')::date + (now()::date - date_trunc('month', now())::date + 1) AND cloud IN (${cloud:singlequote}) AND account_id IN (${account:singlequote}) AND service IN (${service:singlequote}) AND (region IN (${region:singlequote}) OR usage_type LIKE 'tag:%') AND CASE WHEN '$tag_key'='none' THEN usage_type NOT LIKE 'tag:%' ELSE (usage_type='tag:'||'$tag_key' AND tags->>'$tag_key' = ANY(ARRAY[${tag_value:singlequote}]::text[])) END) SELECT CASE WHEN p.v=0 THEN NULL ELSE round(((c.v-p.v)/p.v*100)::numeric,1) END FROM c, p",
           "refId": "A"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "percent",
-          "decimals": 1
+          "decimals": 1,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
         },
         "overrides": []
       },
@@ -322,14 +334,18 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH m AS (SELECT coalesce(sum(cost),0) v, extract(day from coalesce(max(day), now()::date))::int d FROM cost_daily WHERE day >= date_trunc('month', now())::date AND day <= now()::date AND cloud IN ($cloud) AND account_id IN ($account) AND service IN ($service) AND (region IN ($region) OR usage_type LIKE 'tag:%') AND CASE WHEN '$tag_key'='none' THEN usage_type NOT LIKE 'tag:%' ELSE (usage_type='tag:'||'$tag_key' AND tags->>'$tag_key' IN ($tag_value)) END) SELECT CASE WHEN d=0 THEN 0 ELSE v/d*extract(day from (date_trunc('month', now()) + interval '1 month - 1 day')) END FROM m",
+          "rawSql": "WITH m AS (SELECT coalesce(sum(cost),0) v, extract(day from coalesce(max(day), now()::date))::int d FROM cost_daily WHERE day >= date_trunc('month', now())::date AND day <= now()::date AND cloud IN (${cloud:singlequote}) AND account_id IN (${account:singlequote}) AND service IN (${service:singlequote}) AND (region IN (${region:singlequote}) OR usage_type LIKE 'tag:%') AND CASE WHEN '$tag_key'='none' THEN usage_type NOT LIKE 'tag:%' ELSE (usage_type='tag:'||'$tag_key' AND tags->>'$tag_key' = ANY(ARRAY[${tag_value:singlequote}]::text[])) END) SELECT CASE WHEN d=0 THEN 0 ELSE v/d*extract(day from (date_trunc('month', now()) + interval '1 month - 1 day')) END FROM m",
           "refId": "A"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "currencyUSD",
-          "decimals": 0
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
         },
         "overrides": []
       },
@@ -367,7 +383,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT date_trunc('$granularity', day)::timestamp AS time, service AS metric, sum(cost) AS cost FROM cost_daily WHERE $__timeFilter(day) AND cloud IN ($cloud) AND account_id IN ($account) AND service IN ($service) AND (region IN ($region) OR usage_type LIKE 'tag:%') AND CASE WHEN '$tag_key'='none' THEN usage_type NOT LIKE 'tag:%' ELSE (usage_type='tag:'||'$tag_key' AND tags->>'$tag_key' IN ($tag_value)) END GROUP BY 1,2 ORDER BY 1",
+          "rawSql": "SELECT date_trunc('$granularity', day)::timestamp AS time, service AS metric, sum(cost) AS cost FROM cost_daily WHERE $__timeFilter(day) AND cloud IN (${cloud:singlequote}) AND account_id IN (${account:singlequote}) AND service IN (${service:singlequote}) AND (region IN (${region:singlequote}) OR usage_type LIKE 'tag:%') AND CASE WHEN '$tag_key'='none' THEN usage_type NOT LIKE 'tag:%' ELSE (usage_type='tag:'||'$tag_key' AND tags->>'$tag_key' = ANY(ARRAY[${tag_value:singlequote}]::text[])) END GROUP BY 1,2 ORDER BY 1",
           "refId": "A"
         }
       ],
@@ -422,7 +438,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT date_trunc('$granularity', day)::timestamp AS time, region AS metric, sum(cost) AS cost FROM cost_daily WHERE $__timeFilter(day) AND cloud IN ($cloud) AND account_id IN ($account) AND service IN ($service) AND (region IN ($region) OR usage_type LIKE 'tag:%') AND CASE WHEN '$tag_key'='none' THEN usage_type NOT LIKE 'tag:%' ELSE (usage_type='tag:'||'$tag_key' AND tags->>'$tag_key' IN ($tag_value)) END GROUP BY 1,2 ORDER BY 1",
+          "rawSql": "SELECT date_trunc('$granularity', day)::timestamp AS time, region AS metric, sum(cost) AS cost FROM cost_daily WHERE $__timeFilter(day) AND cloud IN (${cloud:singlequote}) AND account_id IN (${account:singlequote}) AND service IN (${service:singlequote}) AND (region IN (${region:singlequote}) OR usage_type LIKE 'tag:%') AND CASE WHEN '$tag_key'='none' THEN usage_type NOT LIKE 'tag:%' ELSE (usage_type='tag:'||'$tag_key' AND tags->>'$tag_key' = ANY(ARRAY[${tag_value:singlequote}]::text[])) END GROUP BY 1,2 ORDER BY 1",
           "refId": "A"
         }
       ],
@@ -477,7 +493,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT date_trunc('$granularity', day)::timestamp AS time, tags->>'$tag_key' AS metric, sum(cost) AS cost FROM cost_daily WHERE $__timeFilter(day) AND cloud IN ($cloud) AND account_id IN ($account) AND usage_type='tag:'||'$tag_key' AND tags->>'$tag_key' IN ($tag_value) GROUP BY 1,2 ORDER BY 1",
+          "rawSql": "SELECT date_trunc('$granularity', day)::timestamp AS time, tags->>'$tag_key' AS metric, sum(cost) AS cost FROM cost_daily WHERE $__timeFilter(day) AND cloud IN (${cloud:singlequote}) AND account_id IN (${account:singlequote}) AND usage_type='tag:'||'$tag_key' AND tags->>'$tag_key' = ANY(ARRAY[${tag_value:singlequote}]::text[]) GROUP BY 1,2 ORDER BY 1",
           "refId": "A"
         }
       ],
@@ -532,7 +548,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT b.cloud, b.account_id AS account, b.name AS budget, b.limit_amount AS \"limit\", b.actual, b.forecast, CASE WHEN b.limit_amount>0 THEN round(b.actual/b.limit_amount*100,1) END AS \"% used\", b.currency, b.captured_at FROM (SELECT DISTINCT ON (cloud, account_id, name) * FROM budgets_snapshot ORDER BY cloud, account_id, name, captured_at DESC) b WHERE b.cloud IN ($cloud) AND b.account_id IN ($account) ORDER BY 7 DESC NULLS LAST",
+          "rawSql": "SELECT b.cloud, b.account_id AS account, b.name AS budget, b.limit_amount AS \"limit\", b.actual, b.forecast, CASE WHEN b.limit_amount>0 THEN round(b.actual/b.limit_amount*100,1) END AS \"% used\", b.currency, b.captured_at FROM (SELECT DISTINCT ON (cloud, account_id, name) * FROM budgets_snapshot ORDER BY cloud, account_id, name, captured_at DESC) b WHERE b.cloud IN (${cloud:singlequote}) AND b.account_id IN (${account:singlequote}) ORDER BY 7 DESC NULLS LAST",
           "refId": "A"
         }
       ],
@@ -606,7 +622,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT cloud, account_id AS account, service, start_day, end_day, impact, source, detected_at FROM anomalies WHERE cloud IN ($cloud) AND account_id IN ($account) AND coalesce(end_day,start_day) >= $__timeFrom()::date ORDER BY detected_at DESC",
+          "rawSql": "SELECT cloud, account_id AS account, service, start_day, end_day, impact, source, detected_at FROM anomalies WHERE cloud IN (${cloud:singlequote}) AND account_id IN (${account:singlequote}) AND coalesce(end_day,start_day) >= $__timeFrom()::date ORDER BY detected_at DESC",
           "refId": "A"
         }
       ],
@@ -641,7 +657,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "SELECT r.name AS rule, r.kind, a.cloud, a.account_id AS account, a.status, a.external_id, a.applied_at, a.error FROM rule_applications a JOIN rules_public r ON r.id=a.rule_id WHERE a.cloud IN ($cloud) AND a.account_id IN ($account) ORDER BY a.applied_at DESC",
+          "rawSql": "SELECT r.name AS rule, r.kind, a.cloud, a.account_id AS account, a.status, a.external_id, a.applied_at, a.error FROM rule_applications a JOIN rules_public r ON r.id=a.rule_id WHERE a.cloud IN (${cloud:singlequote}) AND a.account_id IN (${account:singlequote}) ORDER BY a.applied_at DESC",
           "refId": "A"
         }
       ],
