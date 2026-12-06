@@ -358,6 +358,10 @@ func serveCmd() *cobra.Command {
 			return err
 		}
 		defer st.Close()
+		// Idempotent; goose serializes concurrent migrators with its own lock table.
+		if err := st.Migrate(ctx); err != nil {
+			return fmt.Errorf("migrate: %w", err)
+		}
 		n := loadNotifier(ctx, st)
 		eng := &rules.Engine{Store: st, Notifier: n}
 
