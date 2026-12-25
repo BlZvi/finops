@@ -23,6 +23,7 @@ import (
 	"github.com/BlZvi/finops-dashboard/internal/collector"
 	"github.com/BlZvi/finops-dashboard/internal/connect"
 	"github.com/BlZvi/finops-dashboard/internal/core"
+	"github.com/BlZvi/finops-dashboard/internal/dashboard"
 	"github.com/BlZvi/finops-dashboard/internal/iam"
 	"github.com/BlZvi/finops-dashboard/internal/notify"
 	awsprov "github.com/BlZvi/finops-dashboard/internal/providers/aws"
@@ -533,7 +534,7 @@ func serveCmd() *cobra.Command {
 		if showDashboard && !cmd.Flags().Changed("addr") {
 			addr = "127.0.0.1:8080"
 		}
-		srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+		srv := &http.Server{Addr: addr, Handler: dashboard.GuardHost(mux), ReadHeaderTimeout: 10 * time.Second}
 		go func() {
 			<-ctx.Done()
 			sc, c2 := context.WithTimeout(context.Background(), 5*time.Second)

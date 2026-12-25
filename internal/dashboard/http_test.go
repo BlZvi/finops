@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -47,5 +48,29 @@ func TestDashboard(t *testing.T) {
 	}
 	if calls != 2 {
 		t.Fatal(calls)
+	}
+}
+
+// A website can point its own name at 127.0.0.1 (DNS rebinding) and read a dashboard without
+// authentication through the visitor's browser. Only the Host header gives it away.
+func TestLoopbackRejectsForeignHosts(t *testing.T) {
+	h := Handler(func(context.Context) (allocation.Report, error) { return allocation.Demo(time.Now()), nil }, nil)
+	for _, test := range []struct {
+		local, host string
+		status      int
+	}{
+		{"127.0.0.1", "127.0.0.1:8080", 200}, {"127.0.0.1", "localhost:8080", 200}, {"127.0.0.1", "LOCALHOST", 200},
+		{"::1", "[::1]:8080", 200}, {"::1", "[::1]", 200},
+		{"127.0.0.1", "evil.example:8080", 421}, {"127.0.0.1", "localhost.evil.example", 421}, {"::1", "evil.example", 421}, {"127.0.0.1", "", 421},
+		{"10.0.0.5", "finops-abc.a.run.app", 200},
+	} {
+		r := httptest.NewRequest("GET", "/api/allocations", nil)
+		r.Host = test.host
+		r = r.WithContext(context.WithValue(r.Context(), http.LocalAddrContextKey, &net.TCPAddr{IP: net.ParseIP(test.local), Port: 8080}))
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != test.status {
+			t.Errorf("connection to %s with Host %q: status %d, want %d", test.local, test.host, w.Code, test.status)
+		}
 	}
 }

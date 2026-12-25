@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"log"
 	"mime"
+	"net"
 	"net/http"
 	"path"
+	"strings"
 	"time"
 
 	"github.com/BlZvi/finops-dashboard/internal/allocation"
@@ -76,10 +78,29 @@ func WithInventory(load Loader, history HistoryLoader, snap *fleet.Snapshot) htt
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(result)
 	})
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return GuardHost(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		mux.ServeHTTP(w, r)
+	}))
+}
+
+// GuardHost stops DNS rebinding: a website that points its own name at 127.0.0.1 could read this
+// unauthenticated service through the visitor's browser. Connections over loopback must name a
+// loopback host. Others, such as Cloud Run, rely on the access control in front of them.
+func GuardHost(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if a, ok := r.Context().Value(http.LocalAddrContextKey).(*net.TCPAddr); ok && a.IP.IsLoopback() {
+			host, _, err := net.SplitHostPort(r.Host)
+			if err != nil { // no port
+				host = strings.Trim(r.Host, "[]")
+			}
+			if !strings.EqualFold(host, "localhost") && !net.ParseIP(host).IsLoopback() {
+				http.Error(w, "Unexpected Host header", http.StatusMisdirectedRequest)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
 	})
 }
