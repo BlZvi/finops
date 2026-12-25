@@ -91,7 +91,7 @@ func (s *Snapshot) Prepare(rates []SKU) error {
 			case r.State == "deallocated" && r.Cloud == "azure" || r.State == "stopped" && r.Cloud != "azure":
 				r.Hourly = USD(0)
 				r.PriceSource = "Stopped compute"
-			case r.State != "running" && !(r.State == "stopped" && r.Cloud == "azure"):
+			case r.State != "running" && (r.State != "stopped" || r.Cloud != "azure"):
 				r.Hourly = nil
 			}
 		}

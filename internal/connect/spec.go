@@ -115,7 +115,7 @@ func (f SpecFile) Resolve() (Spec, error) {
 			}
 			s.Secret[k] = strings.TrimSpace(string(b))
 		default:
-			return s, fmt.Errorf("secret values must use env: or file:")
+			return s, fmt.Errorf("secret values must use the env: or file: prefix")
 		}
 	}
 	return s, nil

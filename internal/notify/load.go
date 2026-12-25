@@ -31,7 +31,7 @@ func ResolveSecret(ref string) (string, error) {
 		b, err := os.ReadFile(strings.TrimPrefix(ref, "file:"))
 		return strings.TrimSpace(string(b)), err
 	}
-	return "", fmt.Errorf("secret values must use env: or file:")
+	return "", fmt.Errorf("secret values must use the env: or file: prefix")
 }
 
 // Add stores a channel with its secret sealed.

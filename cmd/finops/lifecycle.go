@@ -73,7 +73,7 @@ func lifecycleCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		defer logFile.Close()
+		defer func() { _ = logFile.Close() }()
 		request := uuid.NewString()
 		record := func(state string) error {
 			if err := json.NewEncoder(logFile).Encode(map[string]string{"request": request, "time": time.Now().UTC().Format(time.RFC3339Nano), "state": state, "action": action, "resource": id, "executor": executor, "channel": channel, "expiry": plan.ProposedExpiry}); err != nil {
@@ -199,7 +199,7 @@ func verifiedStop(ctx context.Context, snap fleet.Snapshot, r fleet.Row, executo
 		if err != nil {
 			return err
 		}
-		defer client.Close()
+		defer func() { _ = client.Close() }()
 		_, err = client.Stop(ctx, &computepb.StopInstanceRequest{Project: live.Account, Zone: live.Location, Instance: live.Name})
 		return err
 	}

@@ -29,6 +29,8 @@ package finops
 import (
 	"bytes"
 	"context"
+	"errors"
+	"io"
 	"os"
 
 	"github.com/BlZvi/finops-dashboard/internal/core"
@@ -504,34 +506,28 @@ func ExportToS3(data []AccountData, filename, bucket, prefix, profile string) (s
 	return result.Destination, nil
 }
 
-// WriteCSVToFile writes CSV to a local file.
-func WriteCSVToFile(data []AccountData, filepath string) error {
-	f, err := os.Create(filepath)
+// writeFile reports a failed close too: a full disk may only show up there.
+func writeFile(path string, write func(io.Writer) error) error {
+	f, err := os.Create(path)
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-	return export.ExportCSV(data, f)
+	return errors.Join(write(f), f.Close())
+}
+
+// WriteCSVToFile writes CSV to a local file.
+func WriteCSVToFile(data []AccountData, filepath string) error {
+	return writeFile(filepath, func(f io.Writer) error { return export.ExportCSV(data, f) })
 }
 
 // WriteJSONToFile writes JSON to a local file.
 func WriteJSONToFile(data []AccountData, filepath string) error {
-	f, err := os.Create(filepath)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	return export.ExportJSON(data, f)
+	return writeFile(filepath, func(f io.Writer) error { return export.ExportJSON(data, f) })
 }
 
 // WritePDFToFile writes PDF to a local file.
 func WritePDFToFile(data []AccountData, filepath string) error {
-	f, err := os.Create(filepath)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	return export.ExportCostPDF(data, f, export.DefaultPDFOptions())
+	return writeFile(filepath, func(f io.Writer) error { return export.ExportCostPDF(data, f, export.DefaultPDFOptions()) })
 }
 
 // MultiCloudConfig configures multi-cloud data fetching.

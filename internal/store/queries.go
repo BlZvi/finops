@@ -146,7 +146,7 @@ func (s *Store) ReplaceCosts(ctx context.Context, cloud, account string, from ti
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	del := `DELETE FROM cost_daily WHERE cloud=$1 AND account_id=$2 AND day >= $3`
 	if !replaceTags {
 		del += ` AND usage_type NOT LIKE 'tag:%'`
@@ -480,7 +480,6 @@ type StaleConn struct {
 // therefore show up here too. worker==nil checks every connection; otherwise only those pinned to
 // *worker ("" = the default instance's unpinned ones).
 func (s *Store) StaleConnections(ctx context.Context, cutoff time.Time, worker *string) ([]StaleConn, error) {
-	var w *string = worker
 	rows, err := s.Pool.Query(ctx, `
 		SELECT c.id, c.name, c.cloud, coalesce(c.worker,''),
 		       max(r.finished_at) FILTER (WHERE r.status IN ('ok','partial'))
@@ -488,7 +487,7 @@ func (s *Store) StaleConnections(ctx context.Context, cutoff time.Time, worker *
 		WHERE c.enabled AND c.mode = 'read' AND ($1::text IS NULL OR coalesce(c.worker,'') = $1::text)
 		GROUP BY c.id, c.name, c.cloud, c.worker, c.created_at
 		HAVING coalesce(max(r.finished_at) FILTER (WHERE r.status IN ('ok','partial')), c.created_at) < $2
-		ORDER BY c.name`, w, cutoff)
+		ORDER BY c.name`, worker, cutoff)
 	if err != nil {
 		return nil, err
 	}

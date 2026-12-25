@@ -42,7 +42,7 @@ func TestSecretResolution(t *testing.T) {
 		t.Fatal(s, err)
 	}
 	_, err = SpecFile{Cloud: "azure", Name: "n", Method: "client_secret", Secret: map[string]string{"client_secret": "literal"}}.Resolve()
-	if err == nil || err.Error() != "secret values must use env: or file:" {
+	if err == nil || err.Error() != "secret values must use the env: or file: prefix" {
 		t.Fatal(err)
 	}
 }

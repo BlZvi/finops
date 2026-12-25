@@ -95,7 +95,7 @@ func buildGCP(ctx context.Context, s Spec, resolve Resolver) (*Result, error) {
 	if !s.Discover {
 		id := s.param("project_id")
 		if id == "" && metadata.OnGCE() {
-			id, _ = metadata.ProjectID()
+			id, _ = metadata.ProjectIDWithContext(ctx)
 		}
 		if id == "" {
 			return nil, fmt.Errorf("connection %s: method %s requires project_id", s.Name, s.Method)
@@ -107,7 +107,7 @@ func buildGCP(ctx context.Context, s Spec, resolve Resolver) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer pc.Close()
+	defer func() { _ = pc.Close() }()
 	req := &resourcemanagerpb.SearchProjectsRequest{}
 	if parent := s.param("parent"); parent != "" {
 		req.Query = "parent:" + parent

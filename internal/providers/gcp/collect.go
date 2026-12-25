@@ -57,7 +57,7 @@ func (p *Provider) queryDaily(ctx context.Context, projects []string, from, to t
 	if err != nil {
 		return nil, err
 	}
-	defer client.Close()
+	defer func() { _ = client.Close() }()
 
 	filter, params := partitionFilter(p.partitionColumn(ctx, client), from)
 	// Only the collected labels are grouped on: the full set would return a row per workload.
@@ -197,7 +197,7 @@ func (p *Provider) BudgetsForSpend(ctx context.Context, accountID string, mtd fl
 	if err != nil {
 		return nil, err
 	}
-	defer bc.Close()
+	defer func() { _ = bc.Close() }()
 	info, err := bc.GetProjectBillingInfo(ctx, &billingpb.GetProjectBillingInfoRequest{Name: "projects/" + accountID})
 	if err != nil {
 		return nil, err
@@ -209,7 +209,7 @@ func (p *Provider) BudgetsForSpend(ctx context.Context, accountID string, mtd fl
 	if err != nil {
 		return nil, err
 	}
-	defer cl.Close()
+	defer func() { _ = cl.Close() }()
 	var num string
 	out := []core.Budget{}
 	it := cl.ListBudgets(ctx, &budgetspb.ListBudgetsRequest{Parent: info.BillingAccountName})
@@ -254,7 +254,7 @@ func (p *Provider) ProjectNumber(ctx context.Context, projectID string) string {
 	if err != nil {
 		return ""
 	}
-	defer pc.Close()
+	defer func() { _ = pc.Close() }()
 	pr, err := pc.GetProject(ctx, &resourcemanagerpb.GetProjectRequest{Name: "projects/" + projectID})
 	if err != nil {
 		return ""

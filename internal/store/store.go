@@ -87,7 +87,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 		_, _ = conn.Exec(context.Background(), `SELECT pg_advisory_unlock(hashtextextended('finops:migrate', 0))`)
 	}()
 	db := stdlib.OpenDBFromPool(s.Pool)
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	return migrateDB(ctx, db)
 }
 

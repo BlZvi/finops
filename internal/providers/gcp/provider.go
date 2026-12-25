@@ -24,7 +24,8 @@ type Provider struct {
 func NewProvider(ctx context.Context, projectID, credentialsFile string) (*Provider, error) {
 	var opts []option.ClientOption
 	if credentialsFile != "" {
-		opts = append(opts, option.WithCredentialsFile(credentialsFile))
+		// The operator chooses this file, and it may hold any credential type.
+		opts = append(opts, option.WithCredentialsFile(credentialsFile)) //nolint:staticcheck
 	}
 	return NewProviderWithOptions(projectID, opts, ""), nil
 }
@@ -58,7 +59,7 @@ func (p *Provider) GetAccounts(ctx context.Context) ([]core.Account, error) {
 	if projectID == "" {
 		if metadata.OnGCE() {
 			var err error
-			projectID, err = metadata.ProjectID()
+			projectID, err = metadata.ProjectIDWithContext(ctx)
 			if err != nil {
 				return nil, fmt.Errorf("failed to detect GCP project ID from metadata: %w", err)
 			}

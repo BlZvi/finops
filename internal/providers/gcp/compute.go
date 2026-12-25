@@ -67,7 +67,7 @@ func (p *Provider) GetComputeSummary(ctx context.Context, accountID string, regi
 	if err != nil {
 		return nil, fmt.Errorf("failed to create compute client: %w", err)
 	}
-	defer c.Close()
+	defer func() { _ = c.Close() }()
 
 	summary := &core.ComputeInstanceSummary{
 		ByRegion: make(map[string]map[string]int),
