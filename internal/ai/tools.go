@@ -181,7 +181,7 @@ func (d *DBTools) query(ctx context.Context, q string, args ...any) (string, err
 	if err != nil {
 		return "", err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	rows, err := tx.Query(ctx, fmt.Sprintf("SELECT * FROM (%s) t LIMIT %d", q, rowLimit), args...)
 	if err != nil {
 		return "", err

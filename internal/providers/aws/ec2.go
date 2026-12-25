@@ -132,25 +132,3 @@ func (p *Provider) getAllRegions(ctx context.Context) ([]string, error) {
 	}
 	return regions, nil
 }
-
-// getAccessibleRegions returns regions accessible with current credentials.
-func (p *Provider) getAccessibleRegions(ctx context.Context) ([]string, error) {
-	allRegions, err := p.getAllRegions(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	var accessible []string
-	for _, region := range allRegions {
-		regionCfg := p.ConfigForRegion(region)
-		client := ec2.NewFromConfig(regionCfg)
-
-		// Try a lightweight API call to check access
-		_, err := client.DescribeAvailabilityZones(ctx, &ec2.DescribeAvailabilityZonesInput{})
-		if err == nil {
-			accessible = append(accessible, region)
-		}
-	}
-
-	return accessible, nil
-}

@@ -58,7 +58,7 @@ func csvWithInventory(path string, snapshot *fleet.Snapshot) (http.Handler, erro
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	charges, err := fleet.BillingFile(f)
 	if err != nil {
 		return nil, err

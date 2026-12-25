@@ -197,16 +197,3 @@ func (p *Provider) GetTrend(ctx context.Context, accountID string, months int, t
 
 	return trend, nil
 }
-
-// sortServiceCostsByValue sorts service costs by cost descending.
-func sortServiceCostsByValue(costs []core.ServiceCost) []core.ServiceCost {
-	// Simple bubble sort (could use sort.Slice for larger datasets)
-	for i := 0; i < len(costs); i++ {
-		for j := i + 1; j < len(costs); j++ {
-			if costs[j].Cost > costs[i].Cost {
-				costs[i], costs[j] = costs[j], costs[i]
-			}
-		}
-	}
-	return costs
-}

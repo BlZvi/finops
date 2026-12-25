@@ -93,7 +93,7 @@ func UploadReport(ctx context.Context, prov core.CloudProvider, par Params, acct
 			w.ContentType = contentTypes[ext]
 			_, werr := w.Write(content)
 			cerr := w.Close()
-			c.Close()
+			_ = c.Close()
 			if werr != nil {
 				return dests, werr
 			}

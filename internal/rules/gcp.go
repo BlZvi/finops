@@ -28,7 +28,7 @@ func (a *gcpApplier) billingAccount(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer bc.Close()
+	defer func() { _ = bc.Close() }()
 	info, err := bc.GetProjectBillingInfo(ctx, &billingpb.GetProjectBillingInfoRequest{Name: "projects/" + a.acct})
 	if err != nil {
 		return "", err
@@ -67,7 +67,7 @@ func (a *gcpApplier) Plan(ctx context.Context, kind string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer c.Close()
+	defer func() { _ = c.Close() }()
 	b, err := a.find(ctx, c, parent)
 	return updateOrCreate(b != nil), err
 }
@@ -106,7 +106,7 @@ func (a *gcpApplier) ApplyBudget(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer c.Close()
+	defer func() { _ = c.Close() }()
 	existing, err := a.find(ctx, c, parent)
 	if err != nil {
 		return "", err
@@ -140,7 +140,7 @@ func (a *gcpApplier) Delete(ctx context.Context, kind string) error {
 	if err != nil {
 		return err
 	}
-	defer c.Close()
+	defer func() { _ = c.Close() }()
 	b, err := a.find(ctx, c, parent)
 	if err != nil || b == nil {
 		return err

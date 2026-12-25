@@ -77,7 +77,7 @@ func PrintCostTable(data []core.AccountData, prevDates, currDates string) {
 		})
 	}
 
-	pterm.DefaultTable.WithHasHeader().WithData(tableData).Render()
+	_ = pterm.DefaultTable.WithHasHeader().WithData(tableData).Render()
 }
 
 // PrintTrendBars displays trend bar charts for each account.
@@ -107,7 +107,7 @@ func PrintTrendBars(data []core.AccountData) {
 			})
 		}
 
-		pterm.DefaultBarChart.
+		_ = pterm.DefaultBarChart.
 			WithHorizontal().
 			WithShowValue().
 			WithBars(bars).
@@ -136,7 +136,7 @@ func PrintAuditReport(report *core.AuditReport, accountName string) {
 				strings.Join(r.MissingTags, ", "),
 			})
 		}
-		pterm.DefaultTable.WithHasHeader().WithData(tableData).Render()
+		_ = pterm.DefaultTable.WithHasHeader().WithData(tableData).Render()
 		pterm.Println()
 	} else {
 		pterm.Success.Println("No untagged resources found")
@@ -157,7 +157,7 @@ func PrintAuditReport(report *core.AuditReport, accountName string) {
 				i.Region,
 			})
 		}
-		pterm.DefaultTable.WithHasHeader().WithData(tableData).Render()
+		_ = pterm.DefaultTable.WithHasHeader().WithData(tableData).Render()
 		pterm.Println()
 	} else {
 		pterm.Success.Println("No stopped EC2 instances found")
@@ -177,7 +177,7 @@ func PrintAuditReport(report *core.AuditReport, accountName string) {
 				v.Reason,
 			})
 		}
-		pterm.DefaultTable.WithHasHeader().WithData(tableData).Render()
+		_ = pterm.DefaultTable.WithHasHeader().WithData(tableData).Render()
 		pterm.Println()
 	} else {
 		pterm.Success.Println("No unused EBS volumes found")
@@ -197,7 +197,7 @@ func PrintAuditReport(report *core.AuditReport, accountName string) {
 				e.Reason,
 			})
 		}
-		pterm.DefaultTable.WithHasHeader().WithData(tableData).Render()
+		_ = pterm.DefaultTable.WithHasHeader().WithData(tableData).Render()
 		pterm.Println()
 	} else {
 		pterm.Success.Println("No unused Elastic IPs found")
@@ -218,7 +218,7 @@ func PrintAuditReport(report *core.AuditReport, accountName string) {
 				fmt.Sprintf("$%.2f", n.PotentialSavings),
 			})
 		}
-		pterm.DefaultTable.WithHasHeader().WithData(tableData).Render()
+		_ = pterm.DefaultTable.WithHasHeader().WithData(tableData).Render()
 		pterm.Println()
 	}
 
@@ -238,7 +238,7 @@ func PrintAuditReport(report *core.AuditReport, accountName string) {
 				fmt.Sprintf("$%.2f", s.Cost),
 			})
 		}
-		pterm.DefaultTable.WithHasHeader().WithData(tableData).Render()
+		_ = pterm.DefaultTable.WithHasHeader().WithData(tableData).Render()
 		pterm.Println()
 	}
 
@@ -258,7 +258,7 @@ func PrintAuditReport(report *core.AuditReport, accountName string) {
 				r.Status,
 			})
 		}
-		pterm.DefaultTable.WithHasHeader().WithData(tableData).Render()
+		_ = pterm.DefaultTable.WithHasHeader().WithData(tableData).Render()
 		pterm.Println()
 	}
 
@@ -278,7 +278,7 @@ func PrintAuditReport(report *core.AuditReport, accountName string) {
 				e.Recommendation,
 			})
 		}
-		pterm.DefaultTable.WithHasHeader().WithData(tableData).Render()
+		_ = pterm.DefaultTable.WithHasHeader().WithData(tableData).Render()
 		pterm.Println()
 	}
 
@@ -302,7 +302,7 @@ func PrintAuditReport(report *core.AuditReport, accountName string) {
 				pterm.Red(fmt.Sprintf("+$%.2f", overage)),
 			})
 		}
-		pterm.DefaultTable.WithHasHeader().WithData(tableData).Render()
+		_ = pterm.DefaultTable.WithHasHeader().WithData(tableData).Render()
 	} else {
 		pterm.Success.Println("All budgets within limits")
 	}

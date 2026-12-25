@@ -19,7 +19,7 @@ func (s *Store) RekeyAll(ctx context.Context, oldKey, newKey string) (int, error
 	if err != nil {
 		return 0, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	n := 0
 	for _, t := range []struct{ table, label string }{{"connections", "connection"}, {"notification_channels", "channel"}} {
