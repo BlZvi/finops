@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -25,7 +26,8 @@ type Options struct {
 	Connection string // restrict to one connection name (runs it regardless of Worker)
 	Worker     string // only connections pinned to this worker; "" = the default instance
 	// SlowInterval bounds how often the billed slow passes (tag breakdowns, provider anomaly lookups)
-	// run per account. Default 24h. ForceSlow runs them on every sync (manual `finops sync`).
+	// run per account. Default 23h, so a daily
+	// slot is not missed by the minutes the previous pass took. ForceSlow runs them on every sync (manual `finops sync`).
 	SlowInterval time.Duration
 	ForceSlow    bool
 	Days         int       // window length; default Backfill
@@ -49,7 +51,7 @@ func (o *Options) defaults() {
 		o.MinImpact = 100
 	}
 	if o.SlowInterval <= 0 {
-		o.SlowInterval = 24 * time.Hour
+		o.SlowInterval = 23 * time.Hour
 	}
 }
 
@@ -176,6 +178,9 @@ func syncConnection(ctx context.Context, st *store.Store, c store.Connection, re
 
 	today := time.Now().UTC().Truncate(24 * time.Hour)
 	from := today.AddDate(0, 0, -opts.Days)
+	if spec.Params["billing_mode"] == core.AllocationUsage && opts.Days < 7 && !opts.ForceSlow {
+		from = today.AddDate(0, 0, -7)
+	}
 
 	var mu sync.Mutex
 	failed := 0
@@ -185,7 +190,7 @@ func syncConnection(ctx context.Context, st *store.Store, c store.Connection, re
 		a := a
 		prov := res.Providers[a.ID]
 		g.Go(func() error {
-			n, accNotes, err := syncAccount(ctx, st, c, a, prov, from, today, opts)
+			n, accNotes, err := syncAccount(ctx, st, spec, a, prov, from, today, opts)
 			mu.Lock()
 			defer mu.Unlock()
 			run.Rows += n
@@ -215,13 +220,37 @@ func finish(ctx context.Context, st *store.Store, c store.Connection, run store.
 		log.Printf("collector: record sync run: %v", err)
 	}
 	if run.Status == "error" {
+		log.Printf("collector: sync failed for %s (see sync_runs for details)", c.Name)
 		opts.Notifier.Send(ctx, notify.Event{Type: notify.SyncFailed, Severity: "error",
 			Cloud: c.Cloud, Title: "Sync failed: " + c.Name, Text: run.Error,
 			Data: map[string]any{"connection": c.Name}})
 	}
 }
 
-func syncAccount(ctx context.Context, st *store.Store, c store.Connection, a core.Account, prov core.CloudProvider,
+// CollectAllocations is used by both sync and connections test so a test
+// exercises the same tag permissions, scope and currency checks as a sync.
+func CollectAllocations(ctx context.Context, prov core.CloudProvider, params map[string]string, id string, from, to time.Time) ([]core.CostRow, error) {
+	cc, ok := prov.(core.AllocationCollector)
+	if !ok {
+		return nil, fmt.Errorf("provider does not collect allocations")
+	}
+	keys, err := core.Keys(params)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := cc.CollectAllocations(ctx, id, from, to, keys)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		if r.UsageType != core.AllocationUsage || r.Day.Before(from) || r.Day.After(to) || strings.TrimSpace(r.Currency) == "" || math.IsNaN(r.Cost) || math.IsInf(r.Cost, 0) {
+			return nil, fmt.Errorf("invalid allocation row for %s", id)
+		}
+	}
+	return rows, nil
+}
+
+func syncAccount(ctx context.Context, st *store.Store, spec connect.Spec, a core.Account, prov core.CloudProvider,
 	from, today time.Time, opts Options) (int, []string, error) {
 	var notes []string
 	cloud := string(a.Cloud)
@@ -234,6 +263,28 @@ func syncAccount(ctx context.Context, st *store.Store, c store.Connection, a cor
 		return 0, []string{fmt.Sprintf("%s: already being synced via another connection, skipped", a.ID)}, nil
 	}
 	defer unlock()
+	// Allocation connections refresh a full snapshot of completed UTC days.
+	// No independent tag, anomaly or monthly budget calls in this mode.
+	if spec.Params["billing_mode"] == core.AllocationUsage {
+		last, err := st.SlowSyncedAt(ctx, cloud, a.ID)
+		if err != nil {
+			return 0, nil, err
+		}
+		if !opts.ForceSlow && time.Since(last) < opts.SlowInterval {
+			return 0, nil, nil
+		}
+		rows, err := CollectAllocations(ctx, prov, spec.Params, a.ID, from, today.AddDate(0, 0, -1))
+		if err != nil {
+			return 0, nil, err
+		}
+		if err := st.ReplaceCosts(ctx, cloud, a.ID, from, rows, true); err != nil {
+			return 0, nil, err
+		}
+		if err := st.TouchAccount(ctx, cloud, a.ID); err != nil {
+			return 0, nil, err
+		}
+		return len(rows), nil, st.TouchSlow(ctx, cloud, a.ID)
+	}
 	cc, ok := prov.(core.CostCollector)
 	if !ok {
 		return 0, nil, fmt.Errorf("provider does not collect costs")
@@ -242,6 +293,14 @@ func syncAccount(ctx context.Context, st *store.Store, c store.Connection, a cor
 	// SlowInterval per account. Tag rows therefore lag the totals by up to that long.
 	last, _ := st.SlowSyncedAt(ctx, cloud, a.ID)
 	slow := opts.ForceSlow || last.IsZero() || time.Since(last) >= opts.SlowInterval
+	// After an outage longer than the window, reach back to the last good sync.
+	synced, err := st.SyncedAt(ctx, cloud, a.ID)
+	if err != nil {
+		return 0, nil, err
+	}
+	if back := synced.UTC().Truncate(24*time.Hour).AddDate(0, 0, -opts.Backfill); !synced.IsZero() && back.Before(from) {
+		from = back
+	}
 	var rows []core.CostRow
 	var err2 error
 	if tg, ok := prov.(core.TagGatedCollector); ok {
@@ -259,7 +318,7 @@ func syncAccount(ctx context.Context, st *store.Store, c store.Connection, a cor
 	_ = st.TouchAccount(ctx, cloud, a.ID)
 
 	// Budgets
-	budgets, err := prov.GetBudgets(ctx, a.ID)
+	budgets, err := accountBudgets(ctx, st, cloud, a.ID, prov, today)
 	if err != nil {
 		notes = append(notes, fmt.Sprintf("%s budgets: %v", a.ID, err))
 	}
@@ -267,7 +326,9 @@ func syncAccount(ctx context.Context, st *store.Store, c store.Connection, a cor
 		if err := st.SaveBudgets(ctx, cloud, a.ID, budgets); err != nil {
 			notes = append(notes, fmt.Sprintf("%s budgets store: %v", a.ID, err))
 		}
-		checkBudgets(ctx, cloud, a.ID, budgets, opts)
+		if err := checkBudgets(ctx, st, cloud, a.ID, budgets, today, opts); err != nil {
+			notes = append(notes, fmt.Sprintf("%s budget alerts: %v", a.ID, err))
+		}
 	}
 
 	// Anomalies: provider-native where available, plus app-side detection for GCP.
@@ -285,6 +346,9 @@ func syncAccount(ctx context.Context, st *store.Store, c store.Connection, a cor
 		}
 	}
 	if slow {
+		if err := syncSavings(ctx, st, spec, a, prov); err != nil {
+			notes = append(notes, fmt.Sprintf("%s savings audit: %v", a.ID, err))
+		}
 		_ = st.TouchSlow(ctx, cloud, a.ID)
 	}
 	if len(anomalies) > 0 {
@@ -302,7 +366,27 @@ func syncAccount(ctx context.Context, st *store.Store, c store.Connection, a cor
 	return len(rows), notes, nil
 }
 
-func checkBudgets(ctx context.Context, cloud, acct string, bs []core.Budget, opts Options) {
+// accountBudgets asks the provider for budgets. A provider that would have to query the spend
+// gets it from the store, unless collection started after the month did.
+func accountBudgets(ctx context.Context, st *store.Store, cloud, id string, prov core.CloudProvider, today time.Time) ([]core.Budget, error) {
+	if sb, ok := prov.(core.SpendBudgeter); ok {
+		spend, currency, complete, err := st.SpendSince(ctx, cloud, id, today.AddDate(0, 0, 1-today.Day()))
+		if err != nil {
+			return nil, err
+		}
+		if complete {
+			return sb.BudgetsForSpend(ctx, id, spend, currency)
+		}
+	}
+	return prov.GetBudgets(ctx, id)
+}
+
+// checkBudgets alerts once per threshold, budget limit and calendar month. The highest threshold
+// already announced lives in the settings table, so later syncs and restarts stay silent.
+func checkBudgets(ctx context.Context, st *store.Store, cloud, acct string, bs []core.Budget, today time.Time, opts Options) error {
+	if opts.Notifier == nil || len(opts.Notifier.Channels) == 0 {
+		return nil // nothing was announced, so record nothing
+	}
 	for _, b := range bs {
 		if b.Limit <= 0 {
 			continue
@@ -322,6 +406,17 @@ func checkBudgets(ctx context.Context, cloud, acct string, bs []core.Budget, opt
 		if hit == 0 {
 			continue
 		}
+		key := fmt.Sprintf("budget:%s/%s/%s", cloud, acct, b.Name)
+		scope := fmt.Sprintf("%s %.2f ", today.Format("2006-01"), b.Limit)
+		prev, err := st.GetSetting(ctx, key)
+		if err != nil {
+			return err
+		}
+		if s, ok := strings.CutPrefix(prev, scope); ok {
+			if done, err := strconv.ParseFloat(s, 64); err == nil && done >= hit {
+				continue
+			}
+		}
 		sev := "warning"
 		if hit >= 100 {
 			sev = "error"
@@ -330,7 +425,11 @@ func checkBudgets(ctx context.Context, cloud, acct string, bs []core.Budget, opt
 			Title: fmt.Sprintf("Budget %s at %.0f%%", b.Name, pct),
 			Text:  fmt.Sprintf("Actual %.2f of %.2f %s (threshold %.0f%%)", b.Actual, b.Limit, b.Currency, hit),
 			Data:  map[string]any{"budget": b.Name, "percent": pct, "threshold": hit}})
+		if err := st.SetSetting(ctx, key, scope+strconv.FormatFloat(hit, 'g', -1, 64)); err != nil {
+			return err
+		}
 	}
+	return nil
 }
 
 // DetectAnomalies flags services whose latest daily cost exceeds mean+3σ of the preceding

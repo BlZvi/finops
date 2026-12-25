@@ -2,13 +2,47 @@
 
 **Multi-cloud FinOps Dashboard** - Cost monitoring, auditing, and reporting for AWS, Azure, and GCP.
 
+## Billing trends and cost to expiry
+
+Start the local dashboard with Go 1.26 from the repository root. Demo mode uses example charges and needs no database or cloud credentials.
+
+```sh
+go run ./cmd/finops dashboard --demo --addr 127.0.0.1:8097
+```
+
+Open [Billing trends](http://127.0.0.1:8097/#trends) to compare 7, 30 or 90 completed UTC days or 12 completed calendar months against the preceding period. Choose an end date to review older bills. Filter by currency, cloud, account (the GCP project ID), owner or project tag. Group spending by service, account, owner, project tag or cloud. Use the arrow keys on the chart or select **View data** for exact amounts.
+
+Open [Resources](http://127.0.0.1:8097/#resources) for inventory estimates, direct and inherited owners, tag coverage, expiry and schedule scenarios, Kubernetes cost allocation and lifecycle previews. See the [inventory and API guide](docs/inventory.md) for GCP, AWS and Azure readers, FOCUS exports, rate files and [OpenAPI](http://127.0.0.1:8097/api/v1/openapi.json).
+
+[Cost to expiry](http://127.0.0.1:8097/#expiry) always uses the last seven completed days. Click a project for its TTL, first and last billing dates and estimate. Preview the Slack digest with `go run ./cmd/finops digest --demo`.
+
+To view a local file of daily net charges, run `go run ./cmd/finops dashboard --billing-csv daily.csv --addr 127.0.0.1:8097`. See the [daily CSV format and history rules](deploy/gcp/README.md#billing-history). The dashboard reads the file at startup and keeps it in memory.
+
+For real billing, follow the [GCP rollout and trust guide](deploy/gcp/README.md). It covers Terraform, cross-project BigQuery, Google federation into AWS and Azure, PostgreSQL, sync checks and the Slack bot. See the [connection example](examples/allocation.toml).
+
+The new allocation mode groups charges by `owner`, `project` and `ttl`. It estimates spend until expiry, separates currencies and flags spend after expiry. Legacy CLI and Grafana reports keep their existing monthly calculations. Use one billing mode per account.
+
+### Estimate by hour, day, week, month or year
+
+Run one command per data source. Quote the range list in PowerShell.
+
+```sh
+go run ./cmd/finops estimate --demo --ranges "6h,3d,2w,1mo,1y"
+go run ./cmd/finops estimate --gcp-project PROJECT_ID --gcloud
+go run ./cmd/finops estimate --worker billing
+```
+
+The default ranges are `1h,1d,1w,1mo,1y`. Output is Markdown with separate totals per currency, owner, workload and expiry status. Add `--json` for per-item estimates. All ranges start at the same UTC instant. The monthly range ends on the same day next month, or its last day if shorter. A finite TTL stops the estimate at expiry. Use `ttl=infinite` to explicitly allow a workload to run for the entire range.
+
+The GCP command reads VM and disk metadata with the active local gcloud login. Omit `--gcloud` to use Application Default Credentials. The built-in price list covers selected `us-central1` machines and disks. The command lists unpriced items separately and never runs a BigQuery job. The worker command reads stored multi-cloud billing rates using `FINOPS_DATABASE_URL`. See [tag conventions and estimation limits](deploy/gcp/README.md#choose-tags-before-collecting).
+
 ## ✨ Features
 
 | Feature | AWS | Azure | GCP |
 |---------|-----|-------|-----|
 | **Cost Analysis** | ✅ Cost Explorer | ✅ Cost Management | ✅ Cloud Billing |
 | **MoM Trends** | ✅ | ✅ | ✅ |
-| **Budgets** | ✅ AWS Budgets | ⏳ | ⏳ |
+| **Budgets** | ✅ AWS Budgets | ✅ | ✅ |
 | **Compute Summary** | ✅ EC2 | ✅ VMs | ✅ Compute Engine |
 | **Audit** | ✅ Full | ✅ Stopped/Untagged | ✅ Stopped |
 | **Exports** | CSV, JSON, PDF, S3, Slack | CSV, JSON, PDF | CSV, JSON, PDF |
@@ -232,7 +266,7 @@ budgets and anomalies from many AWS/Azure/GCP accounts into PostgreSQL, shows th
 applies budgets/anomaly monitors/report exports to target accounts, and answers questions with an LLM.
 
 ```
- clouds (read connections) --sync--> PostgreSQL --> Grafana (3 dashboards)
+ clouds (read connections) --sync--> PostgreSQL --> Grafana (4 dashboards)
  clouds (write connections) <--rules--'     '----> `finops ai ask` (read-only role)
                        Slack / webhooks <--- sync.failed, sync.stale, budget.threshold, ...
 ```
@@ -279,7 +313,13 @@ finops sync --days 30
 | `finops connections add\|import\|list\|test\|rm` | manage cloud connections (read and write are separate) |
 | `finops sync [--connection N] [--days N]` | collect now (a manual sync also refreshes tags and anomalies) |
 | `finops serve [--worker NAME]` | scheduled sync, rule reconciliation, report exports, `/healthz` |
+| `finops serve --dashboard --worker billing --load-allocations -C config.toml` | load keyless billing readers, sync and serve the cost-to-expiry UI |
+| `finops dashboard [--demo \| --billing-csv daily.csv] [--inventory snapshot.json]` | local dashboard for billing history and inventory with no sync or migrations |
+| `finops inventory --demo --out snapshot.json` | export example resources or specify authorized cloud targets |
+| `finops lifecycle --inventory snapshot.json --id ID --action stop` | preview a single resource against the stop policy |
+| `finops digest [--demo]` | preview the owner digest, with explicit Slack delivery available via `--send-to NAME` |
 | `finops rules plan\|apply\|list\|rm\|run` | budgets, anomaly monitors, report exports (`examples/*.yaml`) |
+| `finops savings list\|dismiss\|reopen` | savings backlog found by the daily audit |
 | `finops notify add\|import\|list\|test` | Slack and signed-webhook channels |
 | `finops ai ask "..."` | LLM with read-only tools and SQL |
 | `finops iam render --cloud C --mode read\|write` | print the least-privilege policy |
@@ -300,11 +340,34 @@ impersonation/workload identity federation). Secrets in config files must be `en
 - **Tags**: only the keys in `cost_tag_keys` are collected (default Environment, Team, Owner,
   CostCenter). On AWS they must also be activated as cost allocation tags in billing. Tag and
   anomaly passes are billed per request on AWS, so scheduled runs repeat them at most every
-  `slow_sync_interval` (24h); the untagged totals refresh every run.
-- **Late corrections**: each run rewrites the last 3 days. Restated older days need a larger
-  `--days`.
+  `slow_sync_interval` (23h, so a daily slot is not missed); the untagged totals refresh every run.
+  Azure tag queries follow the same interval, because Cost Management limits queries.
+- **Late corrections**: each run rewrites the last 3 days, or back to 3 days before the last good
+  sync after an outage. Restated older days need a larger `--days`.
 - **AWS cost**: Cost Explorer is $0.01 per request. `sync_runs.billed_requests` records the
   requests of every run; `ce_requests_per_second` (default 5) throttles all accounts together.
+- **BigQuery cost**: all projects of one connection share a single query per sync. The scan is limited
+  to recent partitions when the export table is partitioned by ingestion time, `export_time` or
+  `usage_start_time` (reading that needs `bigquery.tables.get`, part of `roles/bigquery.dataViewer`).
+  Set the connection parameter `max_scan_gb` to fail, unbilled, instead of scanning more.
+- **Budget alerts** are sent once per threshold and calendar month, and again when the limit changes.
+- **Forecast and MoM** use complete days only. They are empty on the first of the month.
+
+### Savings backlog
+
+Once per `slow_sync_interval` the sync audits every account of a standard read connection and stores what
+it finds, with owner, age and an estimated monthly cost. See the "FinOps - Savings" dashboard or
+`finops savings list`.
+
+- **likely**: unattached EBS volumes and unassociated Elastic IPs. Only these count as savings.
+- **review**: NAT gateways (traffic is not checked), snapshots older than 90 days (the cost is an upper
+  bound), stopped RDS databases and stopped VMs. They may still be needed.
+- Azure and GCP contribute stopped VMs only. Prices are us-east-1 list prices without discounts.
+- A finding is resolved when a completed check no longer sees it. If a check fails, its findings stay
+  open and the failure appears in the sync notes. `finops savings dismiss ID --reason "..."` hides a finding.
+- The audit covers all regions, or the connection's `regions` if set. It needs the reader role from
+  `iam/`; set `savings_audit = "off"` in the connection parameters for a cost-only role. Allocation
+  connections are never audited.
 
 ### Health, alerts and workers
 

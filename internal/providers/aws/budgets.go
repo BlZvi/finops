@@ -7,6 +7,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/budgets"
+	"github.com/aws/aws-sdk-go-v2/service/budgets/types"
 
 	"github.com/BlZvi/finops-dashboard/internal/core"
 )
@@ -15,18 +16,20 @@ import (
 func (p *Provider) GetBudgets(ctx context.Context, accountID string) ([]core.Budget, error) {
 	client := budgets.NewFromConfig(p.cfg)
 
-	input := &budgets.DescribeBudgetsInput{
+	pages := budgets.NewDescribeBudgetsPaginator(client, &budgets.DescribeBudgetsInput{
 		AccountId: aws.String(accountID),
-	}
-
-	result, err := client.DescribeBudgets(ctx, input)
-	if err != nil {
-		// Return empty list if budgets API not accessible
-		return []core.Budget{}, nil
+	})
+	var all []types.Budget
+	for pages.HasMorePages() {
+		page, err := pages.NextPage(ctx)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, page.Budgets...)
 	}
 
 	var budgetList []core.Budget
-	for _, b := range result.Budgets {
+	for _, b := range all {
 		budget := core.Budget{
 			Name:     aws.ToString(b.BudgetName),
 			Currency: "USD",

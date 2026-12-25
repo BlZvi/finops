@@ -1,0 +1,22 @@
+# Copy to terraform.tfvars. First apply with the image and sources commented.
+project_id = "finops-host"
+region     = "europe-west1"
+name       = "finops-ttl"
+viewers    = ["group:finops@example.com"]
+
+# Second apply. Use your immutable image reference and one or more real sources.
+# image = "europe-west1-docker.pkg.dev/finops-host/finops-ttl/finops@sha256:..."
+# gcp_exports = {
+#   "project-a" = "billing-hub.costs.gcp_billing_export_v1_EXAMPLE"
+#   "project-b" = "billing-hub.costs.gcp_billing_export_v1_EXAMPLE"
+# }
+# aws_roles = ["arn:aws:iam::123456789012:role/FinOpsBillingReader"]
+# azure_subscriptions = {
+#   "00000000-0000-0000-0000-000000000001" = {
+#     tenant_id = "00000000-0000-0000-0000-000000000002"
+#     client_id = "00000000-0000-0000-0000-000000000003"
+#   }
+# }
+# tag_keys = { owner = "owner", project = "project", ttl = "ttl" }
+# cloud_tag_keys = { aws = { owner = "Owner", project = "Project", ttl = "TTL" } }
+# master_key_secret = { id = "finops-master-key", version = 1 }

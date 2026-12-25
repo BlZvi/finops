@@ -1,0 +1,43 @@
+# Standalone example for finops serve --dashboard --worker billing --load-allocations -C ...
+# Replace the IDs and keep only the sources you have authorized. See deploy/gcp/README.md.
+sync_schedule = "0 */6 * * *"
+slow_sync_interval = "23h"
+stale_after = "36h"
+
+[[connections]]
+name = "gcp-example-project"
+cloud = "gcp"
+worker = "billing"
+method = "adc"
+[connections.params]
+billing_mode = "allocation"
+project_id = "example-project"
+job_project = "finops-host"
+billing_export_table = "billing-export.costs.gcp_billing_export_v1_EXAMPLE"
+# Optional if this label gives the expected end of billable usage.
+# ttl_key = "expires_at"
+
+[[connections]]
+name = "aws-123456789012"
+cloud = "aws"
+worker = "billing"
+method = "gcp_federation"
+[connections.params]
+billing_mode = "allocation"
+role_arn = "arn:aws:iam::123456789012:role/FinOpsBillingReader"
+audience = "arn:aws:iam::123456789012:role/FinOpsBillingReader"
+# Optional overrides if the activated keys differ in case
+# owner_key = "Owner"
+# project_key = "Project"
+# ttl_key = "TTL"
+
+[[connections]]
+name = "azure-example"
+cloud = "azure"
+worker = "billing"
+method = "federated_gcp"
+[connections.params]
+billing_mode = "allocation"
+subscription_id = "00000000-0000-0000-0000-000000000001"
+tenant_id = "00000000-0000-0000-0000-000000000002"
+client_id = "00000000-0000-0000-0000-000000000003"

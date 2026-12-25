@@ -282,6 +282,10 @@ func PrintAuditReport(report *core.AuditReport, accountName string) {
 		pterm.Println()
 	}
 
+	for _, e := range report.Errors {
+		pterm.Warning.Println(strings.TrimSpace(fmt.Sprintf("Check %s incomplete %s", e.Check, e.Region)) + ": " + e.Message)
+	}
+
 	// Budget alerts
 	if len(report.BudgetAlerts) > 0 {
 		pterm.Error.Println(fmt.Sprintf("%d budget(s) exceeded!", len(report.BudgetAlerts)))

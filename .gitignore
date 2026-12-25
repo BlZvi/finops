@@ -40,3 +40,28 @@ config.json
 # Temporary files
 tmp/
 .tmp/
+.terraform/
+*.tfstate*
+*.tfvars
+*.tfplan
+.playwright-cli/
+output/
+
+# Secrets and real cost data (exports, inventories, dumps)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*credentials*.json
+*-key.json
+*.dump
+/*.json
+/*.jsonl
+/*.csv
+/*.pdf
+/*.sql
+/allocation.toml
+/.playwright-mcp/

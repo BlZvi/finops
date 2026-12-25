@@ -2,11 +2,14 @@ package gcp
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	computev1 "cloud.google.com/go/compute/apiv1"
 	"cloud.google.com/go/compute/apiv1/computepb"
+	"google.golang.org/api/googleapi"
 	"google.golang.org/api/iterator"
 
 	"github.com/BlZvi/finops-dashboard/internal/core"
@@ -14,13 +17,29 @@ import (
 
 // GetComputeInstances retrieves all Compute Engine instances.
 func (p *Provider) GetComputeInstances(ctx context.Context, accountID string, regions []string) ([]core.ComputeInstance, error) {
+	var instances []core.ComputeInstance
+	err := p.visitInstances(ctx, accountID, func(inst *computepb.Instance) {
+		instances = append(instances, core.ComputeInstance{
+			ID:     fmt.Sprintf("%d", inst.GetId()),
+			Name:   inst.GetName(),
+			Type:   extractMachineType(inst.GetMachineType()),
+			State:  awsToGCPState(inst.GetStatus()),
+			Region: extractZone(inst.GetZone()),
+			Tags:   extractLabels(inst.GetLabels()),
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return instances, nil
+}
+
+func (p *Provider) visitInstances(ctx context.Context, accountID string, visit func(*computepb.Instance)) error {
 	c, err := computev1.NewInstancesRESTClient(ctx, p.clientOptions()...)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create compute client: %w", err)
+		return fmt.Errorf("failed to create compute client: %w", err)
 	}
-	defer c.Close()
-
-	var instances []core.ComputeInstance
+	defer func() { _ = c.Close() }()
 
 	req := &computepb.AggregatedListInstancesRequest{
 		Project: accountID,
@@ -30,25 +49,16 @@ func (p *Provider) GetComputeInstances(ctx context.Context, accountID string, re
 	for {
 		pair, err := it.Next()
 		if err == iterator.Done {
-			break
+			return nil
 		}
 		if err != nil {
-			return nil, err
+			return err
 		}
 
 		for _, inst := range pair.Value.Instances {
-			instances = append(instances, core.ComputeInstance{
-				ID:     fmt.Sprintf("%d", inst.GetId()),
-				Name:   inst.GetName(),
-				Type:   extractMachineType(inst.GetMachineType()),
-				State:  awsToGCPState(inst.GetStatus()),
-				Region: extractZone(inst.GetZone()),
-				Tags:   extractLabels(inst.GetLabels()),
-			})
+			visit(inst)
 		}
 	}
-
-	return instances, nil
 }
 
 // GetComputeSummary retrieves a summary of Compute Engine instances.
@@ -132,34 +142,24 @@ func (p *Provider) RunAudit(ctx context.Context, accountID string, opts core.Aud
 	// (Full audit would check disks, IPs, etc.)
 
 	if opts.CheckStopped {
-		c, err := computev1.NewInstancesRESTClient(ctx, p.clientOptions()...)
-		if err == nil {
-			defer c.Close()
-			req := &computepb.AggregatedListInstancesRequest{
-				Project: accountID,
+		err := p.visitInstances(ctx, accountID, func(inst *computepb.Instance) {
+			if awsToGCPState(inst.GetStatus()) != "stopped" {
+				return
 			}
-			it := c.AggregatedList(ctx, req)
-			for {
-				pair, err := it.Next()
-				if err == iterator.Done {
-					break
-				}
-				if err != nil {
-					break
-				}
-
-				for _, inst := range pair.Value.Instances {
-					if inst.GetStatus() == "TERMINATED" || inst.GetStatus() == "STOPPED" { // GCP uses TERMINATED for stopped VMs usually
-						report.StoppedInstances = append(report.StoppedInstances, core.ComputeInstance{
-							ID:     fmt.Sprintf("%d", inst.GetId()),
-							Name:   inst.GetName(),
-							Type:   extractMachineType(inst.GetMachineType()),
-							State:  inst.GetStatus(),
-							Region: extractZone(inst.GetZone()),
-						})
-					}
-				}
-			}
+			report.StoppedInstances = append(report.StoppedInstances, core.ComputeInstance{
+				ID:     fmt.Sprintf("%d", inst.GetId()),
+				Name:   inst.GetName(),
+				Type:   extractMachineType(inst.GetMachineType()),
+				State:  "stopped",
+				Region: extractZone(inst.GetZone()),
+				Tags:   extractLabels(inst.GetLabels()),
+			})
+		})
+		// A project that never enabled the Compute Engine API has no VMs.
+		var apiErr *googleapi.Error
+		disabled := errors.As(err, &apiErr) && slices.ContainsFunc(apiErr.Errors, func(e googleapi.ErrorItem) bool { return e.Reason == "accessNotConfigured" })
+		if err != nil && !disabled {
+			report.Errors = append(report.Errors, core.AuditError{Check: core.CheckVMs, Message: err.Error()})
 		}
 	}
 

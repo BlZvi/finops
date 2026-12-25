@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -18,9 +19,11 @@ import (
 
 	"github.com/BlZvi/finops-dashboard/config"
 	"github.com/BlZvi/finops-dashboard/internal/ai"
+	"github.com/BlZvi/finops-dashboard/internal/allocation"
 	"github.com/BlZvi/finops-dashboard/internal/collector"
 	"github.com/BlZvi/finops-dashboard/internal/connect"
 	"github.com/BlZvi/finops-dashboard/internal/core"
+	"github.com/BlZvi/finops-dashboard/internal/dashboard"
 	"github.com/BlZvi/finops-dashboard/internal/iam"
 	"github.com/BlZvi/finops-dashboard/internal/notify"
 	awsprov "github.com/BlZvi/finops-dashboard/internal/providers/aws"
@@ -71,7 +74,7 @@ func sigContext() (context.Context, context.CancelFunc) {
 func openStore(ctx context.Context) (*store.Store, error) { return store.Open(ctx) }
 
 func platformCommands() []*cobra.Command {
-	return []*cobra.Command{dbCmd(), keyCmd(), connectionsCmd(), syncCmd(), serveCmd(), rulesCmd(), notifyCmd(), aiCmd(), iamCmd()}
+	return []*cobra.Command{dbCmd(), keyCmd(), connectionsCmd(), syncCmd(), serveCmd(), dashboardCmd(), digestCmd(), estimateCmd(), inventoryCmd(), lifecycleCmd(), savingsCmd(), rulesCmd(), notifyCmd(), aiCmd(), iamCmd()}
 }
 
 func dbCmd() *cobra.Command {
@@ -300,11 +303,15 @@ func testConnection(ctx context.Context, st *store.Store, c store.Connection) er
 		return fmt.Errorf("GetAccounts: %w", err)
 	}
 	if spec.Mode == "read" {
+		y := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -1)
+		if spec.Params["billing_mode"] == core.AllocationUsage {
+			_, err := collector.CollectAllocations(ctx, prov, spec.Params, a.ID, y, y)
+			return err
+		}
 		cc, ok := prov.(core.CostCollector)
 		if !ok {
 			return fmt.Errorf("provider cannot collect costs")
 		}
-		y := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -1)
 		if _, err := cc.CollectDaily(ctx, a.ID, y, y); err != nil {
 			return fmt.Errorf("1-day cost call on %s: %w", a.ID, err)
 		}
@@ -388,8 +395,16 @@ func printSyncRuns(ctx context.Context, st *store.Store) error {
 }
 
 func serveCmd() *cobra.Command {
-	var addr, worker string
+	var addr, worker, inventoryPath string
+	var showDashboard, loadAllocations bool
 	c := &cobra.Command{Use: "serve", Short: "Run scheduled sync, rule reconciliation and report exports (--worker: sync only)", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
+		if inventoryPath != "" && !showDashboard {
+			return errors.New("--inventory requires --dashboard")
+		}
+		snapshot, err := loadSnapshot(inventoryPath)
+		if err != nil {
+			return err
+		}
 		cfg, err := loadPlatformConfig()
 		if err != nil {
 			return err
@@ -404,6 +419,15 @@ func serveCmd() *cobra.Command {
 		// Idempotent and safe to run from several instances at once (Migrate takes an advisory lock).
 		if err := st.Migrate(ctx); err != nil {
 			return fmt.Errorf("migrate: %w", err)
+		}
+		if loadAllocations {
+			rows, err := connect.ManagedAllocations(worker, cfg.Connections)
+			if err != nil {
+				return err
+			}
+			if err := st.ApplyAllocations(ctx, worker, rows); err != nil {
+				return err
+			}
 		}
 		n := loadNotifier(ctx, st)
 		eng := &rules.Engine{Store: st, Notifier: n}
@@ -463,6 +487,9 @@ func serveCmd() *cobra.Command {
 		go func() { time.Sleep(2 * time.Minute); staleCheck() }() // after the first sync cycle had a chance to run
 
 		mux := http.NewServeMux()
+		if showDashboard {
+			mux.Handle("/", inventoryDashboard(st, worker, snapshot))
+		}
 		// 200 when the DB answers and no enabled read connection is stale; 503 otherwise.
 		mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 			out := map[string]any{"db": "ok", "last_sync": "", "stale_connections": []string{}, "stale_after": staleAfter.String()}
@@ -487,12 +514,27 @@ func serveCmd() *cobra.Command {
 					out["stale_connections"] = names
 					code = http.StatusServiceUnavailable
 				}
+				if showDashboard {
+					sources, err := allocation.Sources(r.Context(), st, worker, time.Now())
+					out["allocation_sources"] = sources
+					if err != nil {
+						code = http.StatusServiceUnavailable
+					}
+					for _, s := range sources {
+						if s.Status != "ok" && s.Status != "pending" {
+							code = http.StatusServiceUnavailable
+						}
+					}
+				}
 			}
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(code)
 			_ = json.NewEncoder(w).Encode(out)
 		})
-		srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+		if showDashboard && !cmd.Flags().Changed("addr") {
+			addr = "127.0.0.1:8080"
+		}
+		srv := &http.Server{Addr: addr, Handler: dashboard.GuardHost(mux), ReadHeaderTimeout: 10 * time.Second}
 		go func() {
 			<-ctx.Done()
 			sc, c2 := context.WithTimeout(context.Background(), 5*time.Second)
@@ -511,7 +553,10 @@ func serveCmd() *cobra.Command {
 		}
 		return nil
 	}}
-	c.Flags().StringVar(&addr, "addr", ":8080", "health endpoint address")
+	c.Flags().StringVar(&addr, "addr", ":8080", "HTTP address")
+	c.Flags().BoolVar(&showDashboard, "dashboard", false, "also serve the read-only allocation UI (protect with IAM or bind to loopback)")
+	c.Flags().StringVar(&inventoryPath, "inventory", "", "inventory snapshot for this dashboard, loaded at startup")
+	c.Flags().BoolVar(&loadAllocations, "load-allocations", false, "reconcile this named worker's keyless readers from --config-file on startup")
 	c.Flags().StringVar(&worker, "worker", "", "run as a sync-only worker for connections pinned to NAME")
 	return c
 }

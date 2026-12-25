@@ -110,7 +110,7 @@ func parseUsageDate(v any) (time.Time, error) {
 // usageNext follows a Cost Management NextLink; the SDK has no pager for Usage.
 func (p *Provider) usageNext(ctx context.Context, link string, def armcostmanagement.QueryDefinition) (armcostmanagement.QueryClientUsageResponse, error) {
 	var zero armcostmanagement.QueryClientUsageResponse
-	ac, err := arm.NewClient("finops-dashboard/azure", "v1", p.credential, nil)
+	ac, err := arm.NewClient("finops-dashboard/azure", "v1.0.0", p.credential, p.clientOpts)
 	if err != nil {
 		return zero, err
 	}
@@ -134,49 +134,62 @@ func (p *Provider) usageNext(ctx context.Context, link string, def armcostmanage
 	return zero, nil
 }
 
-// CollectDaily implements core.CostCollector.
-func (p *Provider) CollectDaily(ctx context.Context, accountID string, from, to time.Time) ([]core.CostRow, error) {
-	client, err := armcostmanagement.NewQueryClient(p.credential, nil)
+func (p *Provider) usage(ctx context.Context, accountID string, from, to time.Time, groups []*armcostmanagement.QueryGrouping, visit func(*armcostmanagement.QueryProperties) error) error {
+	client, err := armcostmanagement.NewQueryClient(p.credential, p.clientOpts)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	scope := "/subscriptions/" + accountID
 	end := to.Add(24*time.Hour - time.Second)
 
-	run := func(groups []*armcostmanagement.QueryGrouping, tagKey string) ([]core.CostRow, error) {
-		def := armcostmanagement.QueryDefinition{
-			Type:       toPtr(exportType()),
-			Timeframe:  toPtr(armcostmanagement.TimeframeTypeCustom),
-			TimePeriod: &armcostmanagement.QueryTimePeriod{From: &from, To: &end},
-			Dataset: &armcostmanagement.QueryDataset{
-				Granularity: toPtr(armcostmanagement.GranularityTypeDaily),
-				Aggregation: map[string]*armcostmanagement.QueryAggregation{
-					"Cost": {Name: toPtr("Cost"), Function: toPtr(armcostmanagement.FunctionTypeSum)},
-				},
-				Grouping: groups,
+	def := armcostmanagement.QueryDefinition{
+		Type:       toPtr(exportType()),
+		Timeframe:  toPtr(armcostmanagement.TimeframeTypeCustom),
+		TimePeriod: &armcostmanagement.QueryTimePeriod{From: &from, To: &end},
+		Dataset: &armcostmanagement.QueryDataset{
+			Granularity: toPtr(armcostmanagement.GranularityTypeDaily),
+			Aggregation: map[string]*armcostmanagement.QueryAggregation{
+				"Cost": {Name: toPtr("Cost"), Function: toPtr(armcostmanagement.FunctionTypeSum)},
 			},
+			Grouping: groups,
+		},
+	}
+	res, err := client.Usage(ctx, scope, def, nil)
+	for {
+		if err != nil {
+			return err
 		}
+		if res.Properties == nil {
+			return nil
+		}
+		if err := visit(res.Properties); err != nil {
+			return err
+		}
+		next := res.Properties.NextLink
+		if next == nil || *next == "" {
+			return nil
+		}
+		// Follow NextLink by re-issuing with the skiptoken the link carries.
+		res, err = p.usageNext(ctx, *next, def)
+	}
+}
+
+// CollectDaily implements core.CostCollector.
+func (p *Provider) CollectDaily(ctx context.Context, accountID string, from, to time.Time) ([]core.CostRow, error) {
+	return p.CollectDailyTags(ctx, accountID, from, to, true)
+}
+
+// CollectDailyTags implements core.TagGatedCollector. Cost Management limits queries per scope and
+// per tenant, and every tag key is one more query, so most scheduled runs skip them.
+func (p *Provider) CollectDailyTags(ctx context.Context, accountID string, from, to time.Time, withTags bool) ([]core.CostRow, error) {
+	run := func(groups []*armcostmanagement.QueryGrouping, tagKey string) ([]core.CostRow, error) {
 		var rows []core.CostRow
-		res, err := client.Usage(ctx, scope, def, nil)
-		for {
-			if err != nil {
-				return nil, err
-			}
-			if res.Properties == nil {
-				return rows, nil
-			}
-			part, perr := parseUsage(res.Properties.Columns, res.Properties.Rows, tagKey)
-			if perr != nil {
-				return nil, perr
-			}
+		err := p.usage(ctx, accountID, from, to, groups, func(page *armcostmanagement.QueryProperties) error {
+			part, err := parseUsage(page.Columns, page.Rows, tagKey)
 			rows = append(rows, part...)
-			next := res.Properties.NextLink
-			if next == nil || *next == "" {
-				return rows, nil
-			}
-			// Follow NextLink by re-issuing with the skiptoken the link carries.
-			res, err = p.usageNext(ctx, *next, def)
-		}
+			return err
+		})
+		return rows, err
 	}
 	dim := func(n string) *armcostmanagement.QueryGrouping {
 		return &armcostmanagement.QueryGrouping{Type: toPtr(armcostmanagement.QueryColumnTypeDimension), Name: toPtr(n)}
@@ -184,6 +197,9 @@ func (p *Provider) CollectDaily(ctx context.Context, accountID string, from, to 
 	rows, err := run([]*armcostmanagement.QueryGrouping{dim("ServiceName"), dim("ResourceLocation")}, "")
 	if err != nil {
 		return nil, fmt.Errorf("azure cost query: %w", err)
+	}
+	if !withTags {
+		return rows, nil
 	}
 	for _, k := range core.CostTagKeys {
 		part, err := run([]*armcostmanagement.QueryGrouping{dim("ServiceName"),

@@ -1,0 +1,21 @@
+# Only send the Go source, embedded assets and dependency lockfiles.
+**
+!go.mod
+!go.sum
+!config.example.toml
+!examples/
+!examples/allocation.toml
+!cmd/
+!cmd/**
+!config/
+!config/**
+!internal/
+!internal/**
+!pkg/
+!pkg/**
+**/.env*
+**/config.toml
+**/config.yaml
+**/config.json
+**/*.pem
+**/*.key

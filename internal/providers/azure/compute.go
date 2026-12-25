@@ -120,11 +120,16 @@ func (p *Provider) RunAudit(ctx context.Context, accountID string, opts core.Aud
 	report := &core.AuditReport{
 		AccountID: accountID,
 	}
+	fail := func(check string, err error) {
+		report.Errors = append(report.Errors, core.AuditError{Check: check, Message: err.Error()})
+	}
 
 	// Check for stopped/deallocated VMs
 	if opts.CheckStopped {
-		client, err := armcompute.NewVirtualMachinesClient(accountID, p.credential, nil)
-		if err == nil {
+		client, err := armcompute.NewVirtualMachinesClient(accountID, p.credential, p.clientOpts)
+		if err != nil {
+			fail(core.CheckVMs, err)
+		} else {
 			pager := client.NewListAllPager(&armcompute.VirtualMachinesClientListAllOptions{
 				StatusOnly: toPtr("true"),
 			})
@@ -132,6 +137,7 @@ func (p *Provider) RunAudit(ctx context.Context, accountID string, opts core.Aud
 			for pager.More() {
 				page, err := pager.NextPage(ctx)
 				if err != nil {
+					fail(core.CheckVMs, err)
 					break
 				}
 
@@ -152,12 +158,19 @@ func (p *Provider) RunAudit(ctx context.Context, accountID string, opts core.Aud
 							vmSize = string(*vm.Properties.HardwareProfile.VMSize)
 						}
 
+						tags := map[string]string{}
+						for k, v := range vm.Tags {
+							if v != nil {
+								tags[k] = *v
+							}
+						}
 						report.StoppedInstances = append(report.StoppedInstances, core.ComputeInstance{
 							ID:     *vm.ID,
 							Name:   *vm.Name,
 							Type:   vmSize,
 							State:  state,
 							Region: *vm.Location,
+							Tags:   tags,
 						})
 					}
 				}
@@ -168,14 +181,17 @@ func (p *Provider) RunAudit(ctx context.Context, accountID string, opts core.Aud
 	// Check for untagged resources
 	if opts.CheckUntagged {
 		// Check VMs without required tags
-		client, err := armcompute.NewVirtualMachinesClient(accountID, p.credential, nil)
-		if err == nil {
+		client, err := armcompute.NewVirtualMachinesClient(accountID, p.credential, p.clientOpts)
+		if err != nil {
+			fail(core.CheckTags, err)
+		} else {
 			pager := client.NewListAllPager(nil)
 			requiredTags := []string{"Name", "Environment", "Owner"}
 
 			for pager.More() {
 				page, err := pager.NextPage(ctx)
 				if err != nil {
+					fail(core.CheckTags, err)
 					break
 				}
 

@@ -32,104 +32,67 @@ func (p *Provider) RunAudit(ctx context.Context, accountID string, opts core.Aud
 
 	report := &core.AuditReport{
 		AccountID: accountID,
+		Regions:   regions,
 	}
 
 	var wg sync.WaitGroup
 	var mu sync.Mutex
+	fail := func(check, region string, err error) {
+		mu.Lock()
+		defer mu.Unlock()
+		report.Errors = append(report.Errors, core.AuditError{Check: check, Region: region, Message: err.Error()})
+	}
 
-	// Check for untagged resources
 	if opts.CheckUntagged {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			resources, _ := p.getUntaggedResources(ctx, regions)
-			mu.Lock()
-			report.UntaggedResources = resources
-			mu.Unlock()
-		}()
+		wg.Go(func() { report.UntaggedResources = p.getUntaggedResources(ctx, regions, fail) })
 	}
-
-	// Check for stopped instances
 	if opts.CheckStopped {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			stopped, _ := p.getStoppedInstances(ctx, regions)
-			mu.Lock()
-			report.StoppedInstances = stopped
-			mu.Unlock()
-		}()
+		wg.Go(func() { report.StoppedInstances = eachRegion(ctx, regions, core.CheckVMs, fail, p.getStoppedInstances) })
 	}
-
-	// Check for unused resources
 	if opts.CheckUnused {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			volumes, _ := p.getUnusedVolumes(ctx, regions)
-			eips, _ := p.getUnusedEIPs(ctx, regions)
-			mu.Lock()
-			report.UnusedVolumes = volumes
-			report.UnusedIPs = eips
-			mu.Unlock()
-		}()
+		wg.Go(func() { report.UnusedVolumes = eachRegion(ctx, regions, core.CheckVolumes, fail, p.getUnusedVolumes) })
+		wg.Go(func() { report.UnusedIPs = eachRegion(ctx, regions, core.CheckIPs, fail, p.getUnusedEIPs) })
 	}
-
-	// Extended audits - run in parallel
-
-	// NAT Gateways (always check - they're expensive)
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		natGateways, _ := p.getNATGateways(ctx, regions)
-		mu.Lock()
-		report.IdleNATGateways = natGateways
-		mu.Unlock()
-	}()
-
-	// Old EBS snapshots
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		snapshots, _ := p.getOldSnapshots(ctx, regions, accountID)
-		mu.Lock()
-		report.OldSnapshots = snapshots
-		mu.Unlock()
-	}()
-
-	// Idle RDS instances
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		rdsInstances, _ := p.getIdleRDSInstances(ctx, regions)
-		mu.Lock()
-		report.IdleRDSInstances = rdsInstances
-		mu.Unlock()
-	}()
-
-	// Over-provisioned ECS services
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		ecsServices, _ := p.getOverProvisionedECS(ctx, regions)
-		mu.Lock()
-		report.OverProvisionedECS = ecsServices
-		mu.Unlock()
-	}()
-
+	// Extended audits always run.
+	wg.Go(func() { report.IdleNATGateways = eachRegion(ctx, regions, core.CheckNAT, fail, p.getNATGateways) })
+	wg.Go(func() {
+		report.OldSnapshots = eachRegion(ctx, regions, core.CheckSnapshots, fail, func(ctx context.Context, region string) ([]core.SnapshotInfo, error) {
+			return p.getOldSnapshots(ctx, region, accountID)
+		})
+	})
+	wg.Go(func() {
+		report.IdleRDSInstances = eachRegion(ctx, regions, core.CheckDatabases, fail, p.getIdleRDSInstances)
+	})
+	wg.Go(func() {
+		report.OverProvisionedECS = eachRegion(ctx, regions, core.CheckECS, fail, p.getOverProvisionedECS)
+	})
 	wg.Wait()
 
-	// Check budget alerts
 	alerts, err := p.getBudgetAlerts(ctx, accountID)
-	if err == nil {
-		report.BudgetAlerts = alerts
+	if err != nil {
+		fail(core.CheckBudgets, "", err)
 	}
+	report.BudgetAlerts = alerts
 
 	return report, nil
 }
 
+// eachRegion collects list over all regions. A failing region is reported and skipped.
+func eachRegion[T any](ctx context.Context, regions []string, check string, fail func(check, region string, err error),
+	list func(context.Context, string) ([]T, error)) []T {
+	var out []T
+	for _, region := range regions {
+		items, err := list(ctx, region)
+		if err != nil {
+			fail(check, region, err)
+		}
+		out = append(out, items...)
+	}
+	return out
+}
+
 // getUntaggedResources finds resources missing required tags.
-func (p *Provider) getUntaggedResources(ctx context.Context, regions []string) ([]core.UntaggedResource, error) {
+func (p *Provider) getUntaggedResources(ctx context.Context, regions []string, fail func(check, region string, err error)) []core.UntaggedResource {
 	var resources []core.UntaggedResource
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -139,7 +102,7 @@ func (p *Provider) getUntaggedResources(ctx context.Context, regions []string) (
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			regionResources := p.getUntaggedResourcesInRegion(ctx, region)
+			regionResources := p.getUntaggedResourcesInRegion(ctx, region, func(err error) { fail(core.CheckTags, region, err) })
 			mu.Lock()
 			resources = append(resources, regionResources...)
 			mu.Unlock()
@@ -147,17 +110,19 @@ func (p *Provider) getUntaggedResources(ctx context.Context, regions []string) (
 	}
 
 	wg.Wait()
-	return resources, nil
+	return resources
 }
 
-func (p *Provider) getUntaggedResourcesInRegion(ctx context.Context, region string) []core.UntaggedResource {
+func (p *Provider) getUntaggedResourcesInRegion(ctx context.Context, region string, fail func(error)) []core.UntaggedResource {
 	var resources []core.UntaggedResource
 	regionCfg := p.ConfigForRegion(region)
 
 	// Check EC2 instances
 	ec2Client := ec2.NewFromConfig(regionCfg)
 	instances, err := ec2Client.DescribeInstances(ctx, &ec2.DescribeInstancesInput{})
-	if err == nil {
+	if err != nil {
+		fail(err)
+	} else {
 		for _, r := range instances.Reservations {
 			for _, inst := range r.Instances {
 				// Skip terminated instances
@@ -183,13 +148,16 @@ func (p *Provider) getUntaggedResourcesInRegion(ctx context.Context, region stri
 	// Check RDS instances
 	rdsClient := rds.NewFromConfig(regionCfg)
 	dbInstances, err := rdsClient.DescribeDBInstances(ctx, &rds.DescribeDBInstancesInput{})
-	if err == nil {
+	if err != nil {
+		fail(err)
+	} else {
 		for _, db := range dbInstances.DBInstances {
 			// Get tags for RDS instance
 			tagsResult, err := rdsClient.ListTagsForResource(ctx, &rds.ListTagsForResourceInput{
 				ResourceName: db.DBInstanceArn,
 			})
 			if err != nil {
+				fail(err)
 				continue
 			}
 
@@ -210,12 +178,15 @@ func (p *Provider) getUntaggedResourcesInRegion(ctx context.Context, region stri
 	// Check Lambda functions
 	lambdaClient := lambda.NewFromConfig(regionCfg)
 	functions, err := lambdaClient.ListFunctions(ctx, &lambda.ListFunctionsInput{})
-	if err == nil {
+	if err != nil {
+		fail(err)
+	} else {
 		for _, fn := range functions.Functions {
 			tagsResult, err := lambdaClient.ListTags(ctx, &lambda.ListTagsInput{
 				Resource: fn.FunctionArn,
 			})
 			if err != nil {
+				fail(err)
 				continue
 			}
 
@@ -235,12 +206,18 @@ func (p *Provider) getUntaggedResourcesInRegion(ctx context.Context, region stri
 	// Check ELBs
 	elbClient := elasticloadbalancingv2.NewFromConfig(regionCfg)
 	lbs, err := elbClient.DescribeLoadBalancers(ctx, &elasticloadbalancingv2.DescribeLoadBalancersInput{})
-	if err == nil {
+	if err != nil {
+		fail(err)
+	} else {
 		for _, lb := range lbs.LoadBalancers {
 			tagsResult, err := elbClient.DescribeTags(ctx, &elasticloadbalancingv2.DescribeTagsInput{
 				ResourceArns: []string{aws.ToString(lb.LoadBalancerArn)},
 			})
-			if err != nil || len(tagsResult.TagDescriptions) == 0 {
+			if err != nil {
+				fail(err)
+				continue
+			}
+			if len(tagsResult.TagDescriptions) == 0 {
 				continue
 			}
 
@@ -262,108 +239,92 @@ func (p *Provider) getUntaggedResourcesInRegion(ctx context.Context, region stri
 }
 
 // getStoppedInstances finds EC2 instances in stopped state.
-func (p *Provider) getStoppedInstances(ctx context.Context, regions []string) ([]core.ComputeInstance, error) {
+func (p *Provider) getStoppedInstances(ctx context.Context, region string) ([]core.ComputeInstance, error) {
 	var instances []core.ComputeInstance
-
-	for _, region := range regions {
-		regionCfg := p.ConfigForRegion(region)
-		client := ec2.NewFromConfig(regionCfg)
-
-		result, err := client.DescribeInstances(ctx, &ec2.DescribeInstancesInput{
-			Filters: []ec2types.Filter{
-				{
-					Name:   aws.String("instance-state-name"),
-					Values: []string{"stopped"},
-				},
-			},
-		})
+	pages := ec2.NewDescribeInstancesPaginator(ec2.NewFromConfig(p.ConfigForRegion(region)), &ec2.DescribeInstancesInput{
+		Filters: []ec2types.Filter{{Name: aws.String("instance-state-name"), Values: []string{"stopped"}}},
+	})
+	for pages.HasMorePages() {
+		page, err := pages.NextPage(ctx)
 		if err != nil {
-			continue
+			return instances, err
 		}
-
-		for _, r := range result.Reservations {
+		for _, r := range page.Reservations {
 			for _, inst := range r.Instances {
-				instance := core.ComputeInstance{
+				instances = append(instances, core.ComputeInstance{
 					ID:     aws.ToString(inst.InstanceId),
 					Type:   string(inst.InstanceType),
-					State:  string(inst.State.Name),
+					State:  "stopped",
 					Region: region,
 					Name:   getTagValue(inst.Tags, "Name"),
-					Tags:   make(map[string]string),
-				}
-				for _, tag := range inst.Tags {
-					instance.Tags[aws.ToString(tag.Key)] = aws.ToString(tag.Value)
-				}
-				instances = append(instances, instance)
-			}
-		}
-	}
-
-	return instances, nil
-}
-
-// getUnusedVolumes finds EBS volumes that are not attached.
-func (p *Provider) getUnusedVolumes(ctx context.Context, regions []string) ([]core.UnusedResource, error) {
-	var resources []core.UnusedResource
-
-	for _, region := range regions {
-		regionCfg := p.ConfigForRegion(region)
-		client := ec2.NewFromConfig(regionCfg)
-
-		result, err := client.DescribeVolumes(ctx, &ec2.DescribeVolumesInput{
-			Filters: []ec2types.Filter{
-				{
-					Name:   aws.String("status"),
-					Values: []string{"available"}, // Not attached
-				},
-			},
-		})
-		if err != nil {
-			continue
-		}
-
-		for _, vol := range result.Volumes {
-			resources = append(resources, core.UnusedResource{
-				ID:     aws.ToString(vol.VolumeId),
-				Type:   "ebs-volume",
-				Region: region,
-				Reason: "unattached",
-			})
-		}
-	}
-
-	return resources, nil
-}
-
-// getUnusedEIPs finds Elastic IPs that are not associated.
-func (p *Provider) getUnusedEIPs(ctx context.Context, regions []string) ([]core.UnusedResource, error) {
-	var resources []core.UnusedResource
-
-	for _, region := range regions {
-		regionCfg := p.ConfigForRegion(region)
-		client := ec2.NewFromConfig(regionCfg)
-
-		result, err := client.DescribeAddresses(ctx, &ec2.DescribeAddressesInput{})
-		if err != nil {
-			continue
-		}
-
-		for _, addr := range result.Addresses {
-			if addr.AssociationId == nil {
-				resources = append(resources, core.UnusedResource{
-					ID:     aws.ToString(addr.AllocationId),
-					Type:   "elastic-ip",
-					Region: region,
-					Reason: "not associated",
+					Tags:   ec2TagMap(inst.Tags),
 				})
 			}
 		}
 	}
+	return instances, nil
+}
 
+// getUnusedVolumes finds EBS volumes that are not attached.
+func (p *Provider) getUnusedVolumes(ctx context.Context, region string) ([]core.UnusedResource, error) {
+	var resources []core.UnusedResource
+	pages := ec2.NewDescribeVolumesPaginator(ec2.NewFromConfig(p.ConfigForRegion(region)), &ec2.DescribeVolumesInput{
+		Filters: []ec2types.Filter{{Name: aws.String("status"), Values: []string{"available"}}}, // not attached
+	})
+	for pages.HasMorePages() {
+		page, err := pages.NextPage(ctx)
+		if err != nil {
+			return resources, err
+		}
+		for _, vol := range page.Volumes {
+			size := int(aws.ToInt32(vol.Size))
+			resources = append(resources, core.UnusedResource{
+				ID:          aws.ToString(vol.VolumeId),
+				Type:        "ebs-volume",
+				Region:      region,
+				Reason:      "unattached",
+				Name:        getTagValue(vol.Tags, "Name"),
+				Tags:        ec2TagMap(vol.Tags),
+				SizeGB:      size,
+				MonthlyCost: float64(size) * volumeCostPerGBMonth(vol.VolumeType),
+			})
+		}
+	}
+	return resources, nil
+}
+
+// getUnusedEIPs finds Elastic IPs that are not associated.
+func (p *Provider) getUnusedEIPs(ctx context.Context, region string) ([]core.UnusedResource, error) {
+	result, err := ec2.NewFromConfig(p.ConfigForRegion(region)).DescribeAddresses(ctx, &ec2.DescribeAddressesInput{})
+	if err != nil {
+		return nil, err
+	}
+	var resources []core.UnusedResource
+	for _, addr := range result.Addresses {
+		if addr.AssociationId == nil {
+			resources = append(resources, core.UnusedResource{
+				ID:          aws.ToString(addr.AllocationId),
+				Type:        "elastic-ip",
+				Region:      region,
+				Reason:      "not associated",
+				Name:        getTagValue(addr.Tags, "Name"),
+				Tags:        ec2TagMap(addr.Tags),
+				MonthlyCost: publicIPHourlyCost * hoursPerMonth,
+			})
+		}
+	}
 	return resources, nil
 }
 
 // Helper functions
+
+func ec2TagMap(tags []ec2types.Tag) map[string]string {
+	m := make(map[string]string, len(tags))
+	for _, t := range tags {
+		m[aws.ToString(t.Key)] = aws.ToString(t.Value)
+	}
+	return m
+}
 
 func getMissingTags(tags []ec2types.Tag) []string {
 	tagMap := make(map[string]bool)

@@ -13,27 +13,23 @@ import (
 	"github.com/BlZvi/finops-dashboard/internal/core"
 )
 
+// costPeriods returns the current and previous period. Ends are exclusive, as Cost Explorer
+// expects. days == 0 compares this month, including today, with the whole previous month.
+func costPeriods(now time.Time, days int) (curStart, curEnd, prevStart, prevEnd time.Time) {
+	today := now.Truncate(24 * time.Hour)
+	if days > 0 {
+		curStart = today.AddDate(0, 0, -days)
+		return curStart, today, curStart.AddDate(0, 0, -days), curStart
+	}
+	curStart = today.AddDate(0, 0, 1-today.Day())
+	return curStart, today.AddDate(0, 0, 1), curStart.AddDate(0, -1, 0), curStart
+}
+
 // GetCostData retrieves cost data for an AWS account.
 func (p *Provider) GetCostData(ctx context.Context, accountID string, filter core.CostFilter) (*core.CostData, error) {
 	client := costexplorer.NewFromConfig(p.cfg)
 
-	// Calculate date ranges
-	now := time.Now().UTC()
-	var currentStart, currentEnd, prevStart, prevEnd time.Time
-
-	if filter.TimeRange.Days > 0 {
-		// Custom time range
-		currentEnd = now
-		currentStart = now.AddDate(0, 0, -filter.TimeRange.Days)
-		prevEnd = currentStart
-		prevStart = prevEnd.AddDate(0, 0, -filter.TimeRange.Days)
-	} else {
-		// Current month (default)
-		currentStart = time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
-		currentEnd = now
-		prevStart = currentStart.AddDate(0, -1, 0)
-		prevEnd = time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, -1)
-	}
+	currentStart, currentEnd, prevStart, prevEnd := costPeriods(time.Now().UTC(), filter.TimeRange.Days)
 
 	// Build tag filter if specified
 	var ceFilter *types.Expression
@@ -99,9 +95,9 @@ func (p *Provider) GetCostData(ctx context.Context, accountID string, filter cor
 	costData := &core.CostData{
 		AccountID:           accountID,
 		CurrentPeriodStart:  currentStart,
-		CurrentPeriodEnd:    currentEnd,
+		CurrentPeriodEnd:    currentEnd.AddDate(0, 0, -1), // last day included
 		PreviousPeriodStart: prevStart,
-		PreviousPeriodEnd:   prevEnd,
+		PreviousPeriodEnd:   prevEnd.AddDate(0, 0, -1),
 		Currency:            "USD",
 		ServiceCosts:        []core.ServiceCost{},
 	}

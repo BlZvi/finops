@@ -120,15 +120,17 @@ required_tags = ["Name", "Environment", "Owner", "CostCenter"]
 # ============================================
 # Platform (finops sync / serve / rules / ai)
 # ============================================
-# Cost-allocation tag/label keys collected as extra breakdowns
+# Legacy per-key breakdowns. For joint owner/project/ttl billing, see
+# deploy/gcp/README.md and examples/allocation.toml. Use one reader per account.
 cost_tag_keys = ["Environment", "Team", "Owner", "CostCenter"]
 # Cron for `finops serve`: sync, then rule reconciliation
 sync_schedule = "0 */6 * * *"
 # Cost definition: "amortized" (default; reservations/savings plans spread over their term) or
 # "actual" (as billed). GCP is always net of credits. Changing it needs `finops sync --days 90`+ to rewrite history.
 cost_metric = "amortized"
-# AWS Cost Explorer bills $0.01 per request. Tag breakdowns and anomaly lookups run at most this often per account:
-slow_sync_interval = "24h"
+# AWS Cost Explorer bills $0.01 per request. Tag breakdowns, anomaly lookups and the
+# savings audit run at most this often per account. Keep it just under a day: with 24h a daily slot is missed.
+slow_sync_interval = "23h"
 # Process-wide Cost Explorer request rate (all accounts share it). Negative = unlimited.
 ce_requests_per_second = 5
 # /healthz turns 503 and a sync.stale notification is sent when a read connection has no successful sync
@@ -183,6 +185,7 @@ method = "assume_role"
 role_arn = "arn:aws:iam::111111111111:role/FinOpsReader"
 external_id = "change-me-external-id"
 session_name = "finops"
+# savings_audit = "off"      # cost-only role: skip the daily savings audit
 # source = "aws-profile"     # use another connection as base credentials
 # mfa_serial = "arn:aws:iam::222222222222:mfa/me"   # CLI only
 
@@ -319,6 +322,7 @@ discover = true
 [connections.params]
 parent = "organizations/123456789"
 billing_export_table = "my-billing-project.billing.gcp_billing_export_v1_XXXXXX_XXXXXX_XXXXXX"
+# max_scan_gb = "200"        # fail, unbilled, instead of scanning more than this per query
 [connections.secret]
 key_json = "file:/etc/finops/gcp-key.json"
 

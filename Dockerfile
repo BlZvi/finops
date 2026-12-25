@@ -3,9 +3,6 @@ FROM golang:1.26-alpine AS builder
 
 WORKDIR /app
 
-# Install git for version info
-RUN apk add --no-cache git
-
 # Copy go mod files
 COPY go.mod go.sum ./
 RUN go mod download
@@ -15,10 +12,10 @@ COPY . .
 
 # Build
 ARG VERSION=dev
-RUN CGO_ENABLED=0 GOOS=linux go build -ldflags "-X main.Version=${VERSION}" -o /finops ./cmd/finops
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags "-s -w -X main.Version=${VERSION}" -o /finops ./cmd/finops
 
 # Runtime stage
-FROM alpine:3.19
+FROM alpine:3.23
 
 # Install ca-certificates for HTTPS
 RUN apk add --no-cache ca-certificates tzdata

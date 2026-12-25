@@ -131,6 +131,8 @@ Answer using the tools; never invent numbers. Readable tables:
 - accounts(cloud, account_id, name, parent_id, tags, last_synced_at)
 - budgets_snapshot(cloud, account_id, name, limit_amount, actual, forecast, currency, captured_at) - append-only; use the latest captured_at per budget.
 - anomalies(id, cloud, account_id, service, start_day, end_day, impact, detected_at, source)
+- savings_findings(cloud, account_id, kind, region, resource_id, name, owner, detail, monthly_saving, confidence, status, first_seen, last_seen, resolved_at)
+  status is open, resolved or dismissed. monthly_saving is a USD list-price estimate; only confidence='likely' rows may be totalled as savings, 'review' rows may still be needed.
 - sync_runs(connection_id, started_at, finished_at, status, error, rows)
 - rule_applications(rule_id, cloud, account_id, external_id, status, applied_at, error), rules_public(id, name, kind, enabled)
 Costs of different currencies must not be summed without saying so.

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/consumption/armconsumption"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/costmanagement/armcostmanagement/v2"
@@ -20,6 +21,7 @@ type Provider struct {
 	subscriptionID string
 	tenantID       string
 	credential     azcore.TokenCredential
+	clientOpts     *arm.ClientOptions // nil outside tests
 }
 
 // AuthConfig contains Azure authentication configuration.
@@ -78,162 +80,91 @@ func (p *Provider) GetAccounts(ctx context.Context) ([]core.Account, error) {
 	return nil, fmt.Errorf("azure_subscription_id is required")
 }
 
+// serviceCosts returns daily cost by service for the inclusive days from..to.
+func (p *Provider) serviceCosts(ctx context.Context, accountID string, from, to time.Time) ([]core.CostRow, error) {
+	var out []core.CostRow
+	err := p.usage(ctx, accountID, from, to, []*armcostmanagement.QueryGrouping{
+		{Type: toPtr(armcostmanagement.QueryColumnTypeDimension), Name: toPtr("ServiceName")},
+	}, func(page *armcostmanagement.QueryProperties) error {
+		rows, err := parseUsage(page.Columns, page.Rows, "")
+		out = append(out, rows...)
+		return err
+	})
+	return out, err
+}
+
 // GetCostData retrieves cost data for an Azure subscription.
 func (p *Provider) GetCostData(ctx context.Context, accountID string, filter core.CostFilter) (*core.CostData, error) {
-	client, err := armcostmanagement.NewQueryClient(p.credential, nil)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create cost management client: %w", err)
-	}
-
-	// Calculate date ranges
-	now := time.Now()
-	var currentStart, currentEnd, prevStart, prevEnd time.Time
-
-	if filter.TimeRange.Days > 0 {
-		currentEnd = now
-		currentStart = now.AddDate(0, 0, -filter.TimeRange.Days)
-		prevEnd = currentStart
-		prevStart = prevEnd.AddDate(0, 0, -filter.TimeRange.Days)
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+	var cd core.CostData
+	cd.AccountID, cd.Currency, cd.CurrentPeriodEnd = accountID, "USD", today
+	if d := filter.TimeRange.Days; d > 0 {
+		cd.CurrentPeriodStart = today.AddDate(0, 0, -d)
+		cd.PreviousPeriodEnd = cd.CurrentPeriodStart.AddDate(0, 0, -1)
+		cd.PreviousPeriodStart = cd.PreviousPeriodEnd.AddDate(0, 0, -d)
 	} else {
-		// Current month
-		currentStart = time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
-		currentEnd = now
-		prevStart = currentStart.AddDate(0, -1, 0)
-		prevEnd = currentStart.AddDate(0, 0, -1)
+		cd.CurrentPeriodStart = today.AddDate(0, 0, 1-today.Day())
+		cd.PreviousPeriodEnd = cd.CurrentPeriodStart.AddDate(0, 0, -1)
+		cd.PreviousPeriodStart = cd.CurrentPeriodStart.AddDate(0, -1, 0)
 	}
 
-	// Query current period costs grouped by service
-	scope := fmt.Sprintf("/subscriptions/%s", accountID)
-	granularity := armcostmanagement.GranularityTypeDaily
-	queryType := exportType()
-
-	queryDef := armcostmanagement.QueryDefinition{
-		Type:      &queryType,
-		Timeframe: toPtr(armcostmanagement.TimeframeTypeCustom),
-		TimePeriod: &armcostmanagement.QueryTimePeriod{
-			From: &currentStart,
-			To:   &currentEnd,
-		},
-		Dataset: &armcostmanagement.QueryDataset{
-			Granularity: &granularity,
-			Aggregation: map[string]*armcostmanagement.QueryAggregation{
-				"totalCost": {
-					Name:     toPtr("Cost"),
-					Function: toPtr(armcostmanagement.FunctionTypeSum),
-				},
-			},
-			Grouping: []*armcostmanagement.QueryGrouping{
-				{
-					Type: toPtr(armcostmanagement.QueryColumnTypeDimension),
-					Name: toPtr("ServiceName"),
-				},
-			},
-		},
-	}
-
-	result, err := client.Usage(ctx, scope, queryDef, nil)
+	cur, err := p.serviceCosts(ctx, accountID, cd.CurrentPeriodStart, cd.CurrentPeriodEnd)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query costs: %w", err)
 	}
-
-	costData := &core.CostData{
-		AccountID:           accountID,
-		CurrentPeriodStart:  currentStart,
-		CurrentPeriodEnd:    currentEnd,
-		PreviousPeriodStart: prevStart,
-		PreviousPeriodEnd:   prevEnd,
-		Currency:            "USD",
+	prev, err := p.serviceCosts(ctx, accountID, cd.PreviousPeriodStart, cd.PreviousPeriodEnd)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query previous period costs: %w", err)
 	}
-
-	// Parse results by column name
-	if result.Properties != nil {
-		rows, perr := parseUsage(result.Properties.Columns, result.Properties.Rows, "")
-		if perr != nil {
-			return nil, perr
-		}
-		totals := map[string]float64{}
-		for _, r := range rows {
-			costData.CurrentPeriodCost += r.Cost
-			if r.Currency != "" {
-				costData.Currency = r.Currency
-			}
-			if r.Service != "" {
-				totals[r.Service] += r.Cost
-			}
-		}
-		for svc, c := range totals {
-			costData.ServiceCosts = append(costData.ServiceCosts, core.ServiceCost{ServiceName: svc, Cost: c, Currency: costData.Currency})
+	totals := map[string]float64{}
+	for _, r := range cur {
+		cd.CurrentPeriodCost += r.Cost
+		cd.Currency = r.Currency
+		if r.Service != "" {
+			totals[r.Service] += r.Cost
 		}
 	}
-
-	return costData, nil
+	for svc, c := range totals {
+		cd.ServiceCosts = append(cd.ServiceCosts, core.ServiceCost{ServiceName: svc, Cost: c, Currency: cd.Currency})
+	}
+	for _, r := range prev {
+		cd.PreviousPeriodCost += r.Cost
+	}
+	if cd.PreviousPeriodCost > 0 {
+		change := (cd.CurrentPeriodCost - cd.PreviousPeriodCost) / cd.PreviousPeriodCost * 100
+		cd.PercentChange = &change
+	}
+	return &cd, nil
 }
 
 // GetTrend retrieves cost trend data.
 func (p *Provider) GetTrend(ctx context.Context, accountID string, months int, tags map[string]string) ([]core.TrendPoint, error) {
-	client, err := armcostmanagement.NewQueryClient(p.credential, nil)
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+	start := time.Date(today.Year(), today.Month()-time.Month(months), 1, 0, 0, 0, 0, time.UTC)
+	rows, err := p.serviceCosts(ctx, accountID, start, today)
 	if err != nil {
 		return nil, err
 	}
-
-	now := time.Now()
-	start := time.Date(now.Year(), now.Month()-time.Month(months), 1, 0, 0, 0, 0, time.UTC)
-
-	scope := fmt.Sprintf("/subscriptions/%s", accountID)
-	// Use Daily granularity (Monthly not available in this SDK version)
-	granularity := armcostmanagement.GranularityTypeDaily
-	queryType := exportType()
-
-	queryDef := armcostmanagement.QueryDefinition{
-		Type:      &queryType,
-		Timeframe: toPtr(armcostmanagement.TimeframeTypeCustom),
-		TimePeriod: &armcostmanagement.QueryTimePeriod{
-			From: &start,
-			To:   &now,
-		},
-		Dataset: &armcostmanagement.QueryDataset{
-			Granularity: &granularity,
-			Aggregation: map[string]*armcostmanagement.QueryAggregation{
-				"totalCost": {
-					Name:     toPtr("Cost"),
-					Function: toPtr(armcostmanagement.FunctionTypeSum),
-				},
-			},
-		},
+	byMonth := map[string]float64{}
+	var order []string
+	for _, r := range rows {
+		k := r.Day.Format("2006-01")
+		if _, ok := byMonth[k]; !ok {
+			order = append(order, k)
+		}
+		byMonth[k] += r.Cost
 	}
-
-	result, err := client.Usage(ctx, scope, queryDef, nil)
-	if err != nil {
-		return nil, err
-	}
-
+	sort.Strings(order)
 	var trend []core.TrendPoint
-	if result.Properties != nil {
-		rows, perr := parseUsage(result.Properties.Columns, result.Properties.Rows, "")
-		if perr != nil {
-			return nil, perr
-		}
-		byMonth := map[string]float64{}
-		var order []string
-		for _, r := range rows {
-			k := r.Day.Format("2006-01")
-			if _, ok := byMonth[k]; !ok {
-				order = append(order, k)
-			}
-			byMonth[k] += r.Cost
-		}
-		sort.Strings(order)
-		for _, k := range order {
-			trend = append(trend, core.TrendPoint{Period: k, Cost: byMonth[k]})
-		}
+	for _, k := range order {
+		trend = append(trend, core.TrendPoint{Period: k, Cost: byMonth[k]})
 	}
-
 	return trend, nil
 }
 
 // GetBudgets retrieves budgets for an Azure subscription.
 func (p *Provider) GetBudgets(ctx context.Context, accountID string) ([]core.Budget, error) {
-	client, err := armconsumption.NewBudgetsClient(p.credential, nil)
+	client, err := armconsumption.NewBudgetsClient(p.credential, p.clientOpts)
 	if err != nil {
 		return nil, err
 	}

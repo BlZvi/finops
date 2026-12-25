@@ -84,7 +84,7 @@ type Config struct {
 	Connections         []connect.SpecFile `toml:"connections" yaml:"connections" json:"connections"`
 	CostTagKeys         []string           `toml:"cost_tag_keys" yaml:"cost_tag_keys" json:"cost_tag_keys"`
 	SyncSchedule        string             `toml:"sync_schedule" yaml:"sync_schedule" json:"sync_schedule"`
-	SlowSyncInterval    string             `toml:"slow_sync_interval" yaml:"slow_sync_interval" json:"slow_sync_interval"`             // Go duration, default 24h
+	SlowSyncInterval    string             `toml:"slow_sync_interval" yaml:"slow_sync_interval" json:"slow_sync_interval"`             // Go duration, default 23h
 	CERequestsPerSecond float64            `toml:"ce_requests_per_second" yaml:"ce_requests_per_second" json:"ce_requests_per_second"` // AWS Cost Explorer; 0 = default 5, negative = unlimited
 	StaleAfter          string             `toml:"stale_after" yaml:"stale_after" json:"stale_after"`                                  // alert when no successful sync for this long; default 2x sync interval + 15m
 	CostMetric          string             `toml:"cost_metric" yaml:"cost_metric" json:"cost_metric"`                                  // amortized (default) | actual
@@ -140,7 +140,7 @@ func (c *Config) ApplyDefaults() {
 		c.CostTagKeys = []string{"Environment", "Team", "Owner", "CostCenter"}
 	}
 	if c.SlowSyncInterval == "" {
-		c.SlowSyncInterval = "24h"
+		c.SlowSyncInterval = "23h"
 	}
 	if c.CERequestsPerSecond == 0 {
 		c.CERequestsPerSecond = 5
@@ -185,7 +185,7 @@ func (c *Config) Validate() error {
 	}
 	if c.SlowSyncInterval != "" {
 		if d, err := time.ParseDuration(c.SlowSyncInterval); err != nil || d < time.Hour {
-			return fmt.Errorf("invalid slow_sync_interval %q (a Go duration of at least 1h, e.g. 24h)", c.SlowSyncInterval)
+			return fmt.Errorf("invalid slow_sync_interval %q (a Go duration of at least 1h, e.g. 23h)", c.SlowSyncInterval)
 		}
 	}
 	if c.StaleAfter != "" {
