@@ -94,6 +94,11 @@ type UnusedResource struct {
 	Type   string // Resource type (ebs-volume, eip, etc.)
 	Region string // Region
 	Reason string // Why it's considered unused
+
+	Name        string            // Resource name
+	Tags        map[string]string // Tags/labels
+	SizeGB      int               // Provisioned size (volumes)
+	MonthlyCost float64           // Estimated monthly cost
 }
 
 // NATGatewayInfo represents a NAT Gateway with cost information.
@@ -107,6 +112,8 @@ type NATGatewayInfo struct {
 	BytesProcessed   int64   // Data processed (if available)
 	IdleHours        int     // Hours with low/no traffic
 	PotentialSavings float64 // Monthly savings if removed
+
+	Tags map[string]string // Tags
 }
 
 // SnapshotInfo represents an EBS snapshot.
@@ -119,6 +126,8 @@ type SnapshotInfo struct {
 	Age         int       // Age in days
 	Description string    // Snapshot description
 	Cost        float64   // Estimated monthly storage cost
+
+	Tags map[string]string // Tags
 }
 
 // RDSInstanceInfo represents an RDS instance.
@@ -132,6 +141,9 @@ type RDSInstanceInfo struct {
 	DaysStopped   int       // Days in stopped state
 	HourlyCost    float64   // Approximate hourly cost when running
 	StorageGB     int       // Allocated storage
+
+	Tags        map[string]string // Tags
+	MonthlyCost float64           // Estimated monthly storage cost, billed even while stopped
 }
 
 // ECSServiceInfo represents an ECS service.
@@ -149,6 +161,51 @@ type ECSServiceInfo struct {
 	Recommendation string  // Right-sizing recommendation
 }
 
+// Audit checks, as named in AuditError.Check.
+const (
+	CheckTags      = "tags"
+	CheckVMs       = "stopped-vms"
+	CheckVolumes   = "volumes"
+	CheckIPs       = "ips"
+	CheckNAT       = "nat-gateways"
+	CheckSnapshots = "snapshots"
+	CheckDatabases = "databases"
+	CheckECS       = "ecs"
+	CheckBudgets   = "budgets"
+)
+
+// AuditError is a check that could not be completed. Its section of the report is incomplete:
+// a missing finding does not mean the resource is gone.
+type AuditError struct {
+	Check   string
+	Region  string // empty when the check is not regional
+	Message string
+}
+
+// Failed reports whether check is incomplete in any region.
+func (r *AuditReport) Failed(check string) bool {
+	for _, e := range r.Errors {
+		if e.Check == check {
+			return true
+		}
+	}
+	return false
+}
+
+// Confidence of a Finding.
+const (
+	Likely = "likely" // nothing uses it
+	Review = "review" // may still be needed; the saving is a guess
+)
+
+// Finding is one entry of the savings backlog.
+type Finding struct {
+	Kind, Region, ResourceID string // Kind is an audit check
+	Name, Owner, Detail      string
+	MonthlySaving            *float64 // estimate in USD; nil = unknown
+	Confidence               string
+}
+
 // AuditReport contains the results of a FinOps audit.
 type AuditReport struct {
 	AccountID         string             // Account identifier
@@ -163,6 +220,9 @@ type AuditReport struct {
 	OldSnapshots       []SnapshotInfo    // EBS snapshots older than threshold
 	IdleRDSInstances   []RDSInstanceInfo // RDS instances stopped for too long
 	OverProvisionedECS []ECSServiceInfo  // ECS services with low utilization
+
+	Errors  []AuditError // Checks that could not be completed
+	Regions []string     // Regions audited; empty = no regional limit
 }
 
 // AccountData combines all data for a single account.

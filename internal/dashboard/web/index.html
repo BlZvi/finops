@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Billing trends · FinOps</title>
+  <link rel="icon" href="/icon.svg">
+  <link rel="stylesheet" href="/app.css">
+  <script defer src="/history.js"></script>
+  <script defer src="/fleet.js"></script>
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <div class="brand">
+        <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="9" fill="#123946"/>
+          <path d="M7 8h19l-4 4H7z" fill="#70ead3"/>
+          <path d="M7 14h13l-4 4H7z" fill="#b1f7e7"/>
+          <path d="M7 20h7l-5 5H7z" fill="white"/>
+        </svg>FinOps
+      </div>
+      <nav aria-label="Cost reports">
+        <a href="#trends" id="trends-link">Billing trends</a>
+        <a href="#expiry" id="expiry-link">Cost to expiry</a>
+        <a href="#resources" id="resources-link">Resources</a>
+      </nav>
+      <div class="tools">
+        <span id="mode" hidden>Demo data</span>
+        <button type="button" id="sources" hidden>Sources</button>
+        <button type="button" id="refresh" aria-label="Refresh stored data" title="Refresh stored data">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1 6M20 4v6h-6"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="intro">
+      <div>
+        <h1 id="view-title">Billing trends</h1>
+        <div id="date"></div>
+      </div>
+      <div class="filters" id="filters" hidden>
+        <select aria-label="Cloud provider" id="cloud"><option value="">All clouds</option></select>
+        <select aria-label="Cloud account or GCP project ID" id="account"><option value="">All accounts</option></select>
+        <select aria-label="Owner" id="owner"><option value="">All owners</option></select>
+        <select aria-label="Project tag" id="project"><option value="">All project tags</option></select>
+        <select aria-label="Currency" id="currency"></select>
+      </div>
+    </div>
+    <div id="history-controls" hidden>
+      <div class="periods" role="group" aria-label="History range">
+        <button data-span="7d" aria-pressed="false">7 days</button>
+        <button data-span="30d" aria-pressed="true">30 days</button>
+        <button data-span="90d" aria-pressed="false">90 days</button>
+        <button data-span="12mo" aria-pressed="false">12 months</button>
+      </div>
+      <div class="end-controls">
+        <label for="through">Through</label>
+        <input type="date" id="through">
+        <button id="latest" hidden>Latest</button>
+      </div>
+    </div>
+    <div id="message" role="status" aria-live="polite">Loading cost data…</div>
+    <div id="fleet" hidden>
+      <div class="fleet-tools">
+        <div id="fleet-ranges" class="periods" role="group" aria-label="Estimate horizon">
+          <button data-horizon="1h">Hour</button><button data-horizon="1d">Day</button>
+          <button data-horizon="1w">Week</button><button data-horizon="1mo" aria-pressed="true">Month</button>
+          <button data-horizon="1y">Year</button>
+        </div>
+        <div class="fleet-filters">
+          <select id="f-cloud" aria-label="Inventory cloud"></select>
+          <select id="f-account" aria-label="Inventory account"></select>
+          <select id="f-owner" aria-label="Inventory owner"></select>
+          <select id="f-kind" aria-label="Resource type"></select>
+          <button id="reset-fleet">Clear</button>
+        </div>
+      </div>
+      <div class="fleet-summary panel">
+        <dl class="stats">
+          <div><dt>At current rates</dt><dd id="run-cost"></dd><dd id="priced-total"></dd></div>
+          <div><dt>With TTL &amp; schedule</dt><dd id="ttl-cost"></dd><dd id="savings"></dd></div>
+          <div><dt>Spend to review</dt><dd id="waste-cost"></dd><dd id="waste-count"></dd></div>
+          <div><dt>Direct ownership</dt><dd id="direct-coverage"></dd><dd id="inherited"></dd></div>
+        </dl>
+      </div>
+      <div id="fleet-tabs" role="group" aria-label="Inventory views">
+        <button data-section="overview">Overview</button><button data-section="items">Resources</button>
+        <button data-section="owners">Ownership</button><button data-section="waste">Waste</button>
+        <button data-section="life">Lifecycle</button><button data-section="kube">Kubernetes</button>
+        <button data-section="estimate">Plan a workload</button>
+      </div>
+      <div id="fleet-body"></div>
+      <p id="inventory-note"></p>
+    </div>
+    <div id="history" hidden>
+      <section class="panel trend-panel" aria-labelledby="trend-title">
+        <dl class="stats">
+          <div><dt>Net spend</dt><dd id="net"></dd><dd id="change"></dd></div>
+          <div><dt>Daily average</dt><dd id="daily-avg"></dd><dd id="observed"></dd></div>
+          <div><dt>Peak day</dt><dd id="peak"></dd><dd id="peak-date"></dd></div>
+          <div><dt>Spend without owner</dt><dd id="unassigned"></dd><dd id="owner-share"></dd></div>
+        </dl>
+        <div class="heading chart-heading">
+          <h2 id="trend-title">Daily spend</h2>
+          <select id="graph-kind" aria-label="Billing chart">
+            <option value="line">Trend</option><option value="area">Service mix</option>
+            <option value="waterfall">Cost changes</option><option value="heat">Daily heatmap</option>
+          </select>
+          <div class="legend">
+            <span id="current-period"></span>
+            <label><input type="checkbox" id="compare" checked><span id="previous-period"></span></label>
+          </div>
+        </div>
+        <div id="timeline" tabindex="0" role="slider" aria-label="Inspect daily charges" aria-valuemin="1" aria-describedby="hint"></div>
+        <div class="timeline-foot">
+          <span id="hint">Tap, hover or use the arrow keys for exact amounts.</span>
+          <button id="view-days">View data</button>
+        </div>
+        <p id="gaps" hidden></p>
+      </section>
+      <section class="panel breakdown" aria-label="Spend breakdown">
+        <div class="heading">
+          <h2>Spend breakdown</h2>
+          <label>Group by <select id="dimension">
+            <option value="service">Service</option><option value="account">Account</option>
+            <option value="owner">Owner</option><option value="project">Project tag</option>
+            <option value="cloud">Cloud</option>
+          </select></label>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th scope="col" id="dimension-name">Service</th><th scope="col">Trend</th>
+              <th scope="col" class="num"><button data-metric="current">Net spend</button></th>
+              <th scope="col" class="num"><button data-metric="previous">Previous</button></th>
+              <th scope="col" class="num"><button data-metric="delta">Change</button></th>
+              <th scope="col" class="num"><button data-metric="percent">Change %</button></th>
+            </tr></thead>
+            <tbody id="breakdown-rows"></tbody>
+          </table>
+        </div>
+        <button type="button" id="show-more" hidden>Show more</button>
+      </section>
+    </div>
+    <div id="report" hidden>
+      <section class="metrics" aria-label="Spend summary">
+        <article>
+          <h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18l-4-2-3 2-3-2-4 2zM9 8h6M9 12h4"/></svg>Billed spend</h2>
+          <strong id="billed"></strong>
+          <p id="period"></p>
+        </article>
+        <article class="highlight">
+          <h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14M5 21h14M7 3v5l10 8v5M17 3v5L7 16v5"/></svg>Remaining to TTL</h2>
+          <strong id="remaining"></strong>
+          <p id="coverage"></p>
+        </article>
+        <article>
+          <h2><svg class="warn" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 4h.01"/></svg>Billed after expiry</h2>
+          <strong id="overrun"></strong>
+          <p id="expired"></p>
+        </article>
+      </section>
+      <div class="charts">
+        <section class="panel schedule">
+          <div class="heading"><h2>Projected daily spend</h2><button id="explain">How it works</button></div>
+          <p>Assumes usage stops at expiry</p>
+          <div id="chart"></div>
+          <div id="chart-tip" role="status" hidden></div>
+        </section>
+        <section class="panel ranking">
+          <div class="heading"><h2>Remaining by owner</h2><span id="owner-total"></span></div>
+          <div id="owners"></div>
+        </section>
+      </div>
+      <section class="panel groups" aria-labelledby="groups-title">
+        <div class="heading">
+          <h2 id="groups-title">Cost groups <span id="count"></span></h2>
+          <div class="search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+            <input type="search" placeholder="Search groups" id="search" aria-label="Search projects, accounts or owners">
+          </div>
+        </div>
+        <div class="tabs" role="group" aria-label="Filter cost groups">
+          <button data-tab="all" aria-pressed="true">All</button>
+          <button data-tab="soon" aria-pressed="false">Within 3 days</button>
+          <button data-tab="expired" aria-pressed="false">Expired</button>
+          <button data-tab="issues" aria-pressed="false">Tag issues</button>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead><tr>
+              <th scope="col">Project</th><th scope="col">Owner</th><th scope="col">Cloud</th>
+              <th scope="col"><button data-sort="expiry">Expiry</button></th><th scope="col">Status</th>
+              <th scope="col" class="num"><button data-sort="actual">Billed</button></th>
+              <th scope="col" class="num"><button data-sort="remaining">Remaining</button></th>
+            </tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <div id="empty" hidden>No matching groups. <button id="clear">Clear filters</button></div>
+        <div id="pager" hidden><button id="prev">Previous</button><span id="range"></span><button id="next">Next</button></div>
+      </section>
+    </div>
+    <noscript>Enable JavaScript to explore the cost dashboard.</noscript>
+  </main>
+  <dialog id="detail" aria-labelledby="detail-title">
+    <div class="heading">
+      <h2 id="detail-title"></h2>
+      <button id="close" aria-label="Close details"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M5 19 19 5"/></svg></button>
+    </div>
+    <div id="detail-body"></div>
+  </dialog>
+</body>
+</html>

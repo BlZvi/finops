@@ -92,6 +92,14 @@ func (f SpecFile) Resolve() (Spec, error) {
 	if s.Mode == "write" && s.Worker != "" {
 		return s, fmt.Errorf("connection %s: write connections cannot set worker (rules run on the default instance)", s.Name)
 	}
+	if mode := s.param("billing_mode"); mode != "" {
+		if mode != core.AllocationUsage || s.Mode != "read" {
+			return s, fmt.Errorf("connection %s: billing_mode must be allocation on a read connection", s.Name)
+		}
+		if _, err := core.Keys(s.Params); err != nil {
+			return s, err
+		}
+	}
 	for k, v := range f.Secret {
 		switch {
 		case strings.HasPrefix(v, "env:"):

@@ -3,6 +3,7 @@ package connect
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"cloud.google.com/go/compute/metadata"
@@ -75,9 +76,20 @@ func buildGCP(ctx context.Context, s Spec, resolve Resolver) (*Result, error) {
 		return nil, err
 	}
 	table := s.param("billing_export_table")
+	export := &gcpprov.Export{}
+	if v := s.param("max_scan_gb"); v != "" {
+		gb, err := strconv.ParseInt(v, 10, 32)
+		if err != nil || gb <= 0 {
+			return nil, fmt.Errorf("connection %s: max_scan_gb must be a positive whole number, got %q", s.Name, v)
+		}
+		export.MaxBytesBilled = gb << 30
+	}
 	res := &Result{Providers: map[string]core.CloudProvider{}}
 	add := func(id, name string) {
-		res.Providers[id] = gcpprov.NewProviderWithOptions(id, opts, table)
+		p := gcpprov.NewProviderWithOptions(id, opts, table)
+		p.SetJobProject(s.param("job_project"))
+		p.ShareExport(export)
+		res.Providers[id] = p
 		res.Accounts = append(res.Accounts, core.Account{ID: id, Name: name, Cloud: core.CloudGCP})
 	}
 	if !s.Discover {

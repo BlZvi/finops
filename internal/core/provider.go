@@ -76,8 +76,14 @@ type AnomalyLister interface {
 	GetAnomalies(ctx context.Context, accountID string, from, to time.Time) ([]Anomaly, error)
 }
 
-// TagGatedCollector is implemented by providers whose tag-breakdown passes are billable per request
-// and can therefore be skipped on most runs. withTags=false collects only the untagged cost rows.
+// SpendBudgeter is implemented by providers whose budgets carry no spend of their own. The
+// collector passes the month-to-date spend it has stored instead of paying to query it again.
+type SpendBudgeter interface {
+	BudgetsForSpend(ctx context.Context, accountID string, spend float64, currency string) ([]Budget, error)
+}
+
+// TagGatedCollector is implemented by providers whose tag-breakdown passes are billed or rate limited
+// per request and can therefore be skipped on most runs. withTags=false collects only the untagged cost rows.
 type TagGatedCollector interface {
 	CollectDailyTags(ctx context.Context, accountID string, from, to time.Time, withTags bool) ([]CostRow, error)
 }

@@ -29,6 +29,7 @@ var ErrNoBillingTable = errors.New("gcp billing_export_table not configured")
 var tableRe = regexp.MustCompile("^[A-Za-z0-9_.:-]+$")
 
 type bqRow struct {
+	Project   string     `bigquery:"project_id"`
 	Day       civil.Date `bigquery:"day"`
 	Service   string     `bigquery:"service"`
 	Region    string     `bigquery:"region"`
@@ -46,57 +47,54 @@ func (p *Provider) CollectDaily(ctx context.Context, accountID string, from, to 
 	if !tableRe.MatchString(p.billingTable) {
 		return nil, fmt.Errorf("invalid billing_export_table %q", p.billingTable)
 	}
-	// BigQuery jobs run in the export table's project unless the connection says otherwise.
-	jobProject := p.projectID
-	client, err := bigquery.NewClient(ctx, jobProject, p.opts...)
+	return p.export.shared(accountID, windowKey("daily", from, to), func(projects []string) (map[string][]core.CostRow, error) {
+		return p.queryDaily(ctx, projects, from, to)
+	})
+}
+
+func (p *Provider) queryDaily(ctx context.Context, projects []string, from, to time.Time) (map[string][]core.CostRow, error) {
+	client, err := bigquery.NewClient(ctx, p.jobProject, p.opts...)
 	if err != nil {
 		return nil, err
 	}
 	defer client.Close()
 
-	q := client.Query("SELECT DATE(usage_start_time) day, service.description service, " +
-		"IFNULL(location.region,'global') region, sku.description usage_type, TO_JSON_STRING(labels) labels, " +
-		"SUM(cost)+SUM(IFNULL((SELECT SUM(c.amount) FROM UNNEST(credits) c),0)) cost, currency " +
-		"FROM `" + p.billingTable + "` WHERE project.id=@project AND DATE(usage_start_time) BETWEEN @from AND @to " +
-		"GROUP BY 1,2,3,4,5,7")
-	q.Parameters = []bigquery.QueryParameter{
-		{Name: "project", Value: accountID},
-		{Name: "from", Value: civil.DateOf(from)},
-		{Name: "to", Value: civil.DateOf(to)},
-	}
-	it, err := q.Read(ctx)
+	filter, params := partitionFilter(p.partitionColumn(ctx, client), from)
+	// Only the collected labels are grouped on: the full set would return a row per workload.
+	it, err := p.read(ctx, client, bigquery.QueryConfig{
+		Q: "SELECT project.id project_id, DATE(usage_start_time) day, IFNULL(service.description,'Other') service, " +
+			"IFNULL(location.region,'global') region, IFNULL(sku.description,'') usage_type, " +
+			"TO_JSON_STRING(ARRAY(SELECT AS STRUCT l.key, l.value FROM UNNEST(labels) l WHERE l.key IN UNNEST(@keys) ORDER BY l.key, l.value)) labels, " +
+			"SUM(cost)+SUM(IFNULL((SELECT SUM(c.amount) FROM UNNEST(credits) c),0)) cost, currency " +
+			"FROM `" + p.billingTable + "` WHERE project.id IN UNNEST(@projects) AND DATE(usage_start_time) BETWEEN @from AND @to" + filter +
+			" GROUP BY 1,2,3,4,5,6,8",
+		Parameters: append(append(windowParams(projects, from, to), bigquery.QueryParameter{Name: "keys", Value: core.CostTagKeys}), params...),
+	})
 	if err != nil {
-		return nil, fmt.Errorf("bigquery: %w", err)
+		return nil, err
 	}
-	keep := map[string]bool{}
-	for _, k := range core.CostTagKeys {
-		keep[k] = true
-	}
-	var out []core.CostRow
+	out := map[string][]core.CostRow{}
 	for {
 		var r bqRow
 		err := it.Next(&r)
 		if err == iterator.Done {
-			break
+			return out, nil
 		}
 		if err != nil {
 			return nil, fmt.Errorf("bigquery: %w", err)
 		}
-		day := time.Date(r.Day.Year, r.Day.Month, r.Day.Day, 0, 0, 0, 0, time.UTC)
-		out = append(out, core.CostRow{Day: day, Service: r.Service, Region: r.Region, UsageType: r.UsageType,
+		day := r.Day.In(time.UTC)
+		out[r.Project] = append(out[r.Project], core.CostRow{Day: day, Service: r.Service, Region: r.Region, UsageType: r.UsageType,
 			Cost: r.Cost, Currency: r.Currency})
-		// labels is a JSON array of {key,value}
 		var labels []struct{ Key, Value string }
-		if json.Unmarshal([]byte(r.Labels), &labels) == nil {
-			for _, l := range labels {
-				if keep[l.Key] {
-					out = append(out, core.CostRow{Day: day, Service: r.Service, UsageType: "tag:" + l.Key,
-						Tags: map[string]string{l.Key: l.Value}, Cost: r.Cost, Currency: r.Currency})
-				}
-			}
+		if err := json.Unmarshal([]byte(r.Labels), &labels); err != nil {
+			return nil, fmt.Errorf("bigquery labels: %w", err)
+		}
+		for _, l := range labels {
+			out[r.Project] = append(out[r.Project], core.CostRow{Day: day, Service: r.Service, UsageType: "tag:" + l.Key,
+				Tags: map[string]string{l.Key: l.Value}, Cost: r.Cost, Currency: r.Currency})
 		}
 	}
-	return out, nil
 }
 
 // withoutTags drops tag breakdown rows to avoid double counting.
@@ -179,9 +177,22 @@ func (p *Provider) GetTrend(ctx context.Context, accountID string, months int, t
 	return out, nil
 }
 
-// GetBudgets lists budgets on the project's billing account. If the billing account is
-// not readable, falls back to nothing and returns the permission error to the caller.
+// GetBudgets lists budgets on the project's billing account, reading the month-to-date spend from
+// the billing export.
 func (p *Provider) GetBudgets(ctx context.Context, accountID string) ([]core.Budget, error) {
+	var mtd float64
+	cur := "USD"
+	if p.billingTable != "" {
+		if cd, err := p.GetCostData(ctx, accountID, core.CostFilter{}); err == nil {
+			mtd, cur = cd.CurrentPeriodCost, cd.Currency
+		}
+	}
+	return p.BudgetsForSpend(ctx, accountID, mtd, cur)
+}
+
+// BudgetsForSpend implements core.SpendBudgeter: like GetBudgets, for a caller that already knows
+// the month-to-date spend, so the billing export is not scanned again.
+func (p *Provider) BudgetsForSpend(ctx context.Context, accountID string, mtd float64, cur string) ([]core.Budget, error) {
 	bc, err := billing.NewCloudBillingClient(ctx, p.clientOptions()...)
 	if err != nil {
 		return nil, err
@@ -199,13 +210,6 @@ func (p *Provider) GetBudgets(ctx context.Context, accountID string) ([]core.Bud
 		return nil, err
 	}
 	defer cl.Close()
-	var mtd float64
-	var cur = "USD"
-	if p.billingTable != "" {
-		if cd, err := p.GetCostData(ctx, accountID, core.CostFilter{}); err == nil {
-			mtd, cur = cd.CurrentPeriodCost, cd.Currency
-		}
-	}
 	var num string
 	out := []core.Budget{}
 	it := cl.ListBudgets(ctx, &budgetspb.ListBudgetsRequest{Parent: info.BillingAccountName})

@@ -1,0 +1,6 @@
+[
+  {"cloud":"aws","location":"us-east-1","kind":"VM","class":"m5.large/Linux/UNIX","hourlyUSD":0.1,"discountPct":15,"source":"Illustration only. Replace with an approved rate."},
+  {"cloud":"aws","location":"us-east-1","kind":"Disk","class":"gp3/3000-iops/125-MBps","hourlyUSD":0,"perGiBHourUSD":0.0001,"source":"Illustration only. Replace with an approved rate."},
+  {"cloud":"azure","location":"eastus","kind":"VM","class":"Standard_D2s_v5/Regular/Linux","hourlyUSD":0.12,"source":"Illustration only. Replace with an approved rate."},
+  {"cloud":"azure","location":"eastus","kind":"Disk","class":"Premium_LRS/128-GiB","hourlyUSD":0.03,"source":"Illustration only. Replace with an approved rate."}
+]

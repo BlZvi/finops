@@ -19,15 +19,16 @@ import (
 
 // Event types.
 const (
-	SyncFailed      = "sync.failed"
-	SyncStale       = "sync.stale"
-	SyncRecovered   = "sync.recovered"
-	BudgetThreshold = "budget.threshold"
-	AnomalyDetected = "anomaly.detected"
-	RuleApplied     = "rule.applied"
-	RuleFailed      = "rule.failed"
-	ReportWritten   = "report.written"
-	AIAnswer        = "ai.answer"
+	SyncFailed       = "sync.failed"
+	SyncStale        = "sync.stale"
+	SyncRecovered    = "sync.recovered"
+	BudgetThreshold  = "budget.threshold"
+	AnomalyDetected  = "anomaly.detected"
+	RuleApplied      = "rule.applied"
+	RuleFailed       = "rule.failed"
+	ReportWritten    = "report.written"
+	AIAnswer         = "ai.answer"
+	AllocationDigest = "allocation.digest"
 )
 
 // Event is a notification payload.
@@ -160,6 +161,10 @@ func (n *Notifier) post(ctx context.Context, url string, body []byte, hdr map[st
 func blocks(ev Event) map[string]any {
 	head := fmt.Sprintf("*%s*", ev.Title)
 	text := ev.Text
+	textType := "mrkdwn"
+	if ev.Type == AllocationDigest {
+		textType = "plain_text" // owners are untrusted cloud tag values
+	}
 	if ev.Cloud != "" {
 		text += fmt.Sprintf("\n_%s %s_", ev.Cloud, ev.AccountID)
 	}
@@ -167,7 +172,7 @@ func blocks(ev Event) map[string]any {
 		"text": ev.Title,
 		"blocks": []any{
 			map[string]any{"type": "section", "text": map[string]any{"type": "mrkdwn", "text": head}},
-			map[string]any{"type": "section", "text": map[string]any{"type": "mrkdwn", "text": text}},
+			map[string]any{"type": "section", "text": map[string]any{"type": textType, "text": text}},
 			map[string]any{"type": "context", "elements": []any{map[string]any{"type": "mrkdwn",
 				"text": fmt.Sprintf("%s · %s · %s", ev.Type, ev.Severity, ev.Time.Format(time.RFC3339))}}},
 		},

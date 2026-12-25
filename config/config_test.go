@@ -1,6 +1,24 @@
 package config
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/BlZvi/finops-dashboard/internal/connect"
+)
+
+func TestAllocationExample(t *testing.T) {
+	c, err := LoadConfig("../examples/allocation.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	readers, err := connect.ManagedAllocations("billing", c.Connections)
+	if err != nil || len(readers) != 3 {
+		t.Fatalf("got %d readers: %v", len(readers), err)
+	}
+}
 
 func TestExampleConfigLoads(t *testing.T) {
 	c, err := LoadConfig("../config.example.toml")
@@ -36,7 +54,7 @@ func TestCostMetricDefaultsAndValidation(t *testing.T) {
 func TestSlowSyncIntervalValidation(t *testing.T) {
 	c := &Config{}
 	c.ApplyDefaults()
-	if c.SlowSyncInterval != "24h" || c.CERequestsPerSecond != 5 {
+	if c.SlowSyncInterval != "23h" || c.CERequestsPerSecond != 5 {
 		t.Fatalf("defaults: %q %v", c.SlowSyncInterval, c.CERequestsPerSecond)
 	}
 	for _, bad := range []string{"soon", "5m"} {
@@ -74,7 +92,7 @@ func TestExampleConfigSettings(t *testing.T) {
 	if err := c.Validate(); err != nil {
 		t.Fatalf("example config does not validate: %v", err)
 	}
-	if c.CostMetric != "amortized" || c.SlowSyncInterval != "24h" || c.CERequestsPerSecond != 5 {
+	if c.CostMetric != "amortized" || c.SlowSyncInterval != "23h" || c.CERequestsPerSecond != 5 {
 		t.Fatalf("%q %q %v", c.CostMetric, c.SlowSyncInterval, c.CERequestsPerSecond)
 	}
 }

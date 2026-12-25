@@ -14,8 +14,10 @@ import (
 // Provider implements core.CloudProvider for GCP.
 type Provider struct {
 	projectID    string
+	jobProject   string
 	opts         []option.ClientOption
 	billingTable string
+	export       *Export
 }
 
 // NewProvider creates a new GCP provider.
@@ -30,7 +32,15 @@ func NewProvider(ctx context.Context, projectID, credentialsFile string) (*Provi
 // NewProviderWithOptions creates a GCP provider from prepared client options.
 // billingTable is the BigQuery billing export table (project.dataset.table).
 func NewProviderWithOptions(projectID string, opts []option.ClientOption, billingTable string) *Provider {
-	return &Provider{projectID: projectID, opts: opts, billingTable: billingTable}
+	return &Provider{projectID: projectID, jobProject: projectID, opts: opts, billingTable: billingTable,
+		export: &Export{projects: []string{projectID}}}
+}
+
+// SetJobProject lets a central collector pay for queries on a shared export.
+func (p *Provider) SetJobProject(id string) {
+	if id != "" {
+		p.jobProject = id
+	}
 }
 
 // Cloud returns the cloud provider type.

@@ -1,0 +1,500 @@
+{
+  "uid": "finops-savings",
+  "title": "FinOps - Savings",
+  "tags": [
+    "finops"
+  ],
+  "timezone": "utc",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "time": {
+    "from": "now-30d",
+    "to": "now"
+  },
+  "refresh": "",
+  "templating": {
+    "list": [
+      {
+        "name": "cloud",
+        "label": "cloud",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "finops-pg"
+        },
+        "definition": "SELECT DISTINCT cloud FROM accounts ORDER BY 1",
+        "query": "SELECT DISTINCT cloud FROM accounts ORDER BY 1",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "account",
+        "label": "account",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "finops-pg"
+        },
+        "definition": "SELECT name || ' (' || account_id || ')' AS __text, account_id AS __value FROM accounts WHERE cloud = ANY(ARRAY[${cloud:singlequote}]::text[]) ORDER BY 1",
+        "query": "SELECT name || ' (' || account_id || ')' AS __text, account_id AS __value FROM accounts WHERE cloud = ANY(ARRAY[${cloud:singlequote}]::text[]) ORDER BY 1",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Likely savings per month",
+      "description": "Resources nothing uses. Estimates at us-east-1 list prices, without your discounts.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "finops-pg"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "finops-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT coalesce(sum(monthly_saving), 0) FROM savings_findings WHERE cloud = ANY(ARRAY[${cloud:singlequote}]::text[]) AND account_id = ANY(ARRAY[${account:singlequote}]::text[]) AND status='open' AND confidence='likely'",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value"
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "To review, up to",
+      "description": "May still be needed. An upper bound, not a saving. Estimates at us-east-1 list prices, without your discounts.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "finops-pg"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "finops-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT coalesce(sum(monthly_saving), 0) FROM savings_findings WHERE cloud = ANY(ARRAY[${cloud:singlequote}]::text[]) AND account_id = ANY(ARRAY[${account:singlequote}]::text[]) AND status='open' AND confidence='review'",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value"
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Open findings",
+      "description": "Likely and to review.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "finops-pg"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "finops-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT count(*) FROM savings_findings WHERE cloud = ANY(ARRAY[${cloud:singlequote}]::text[]) AND account_id = ANY(ARRAY[${account:singlequote}]::text[]) AND status='open'",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value"
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Saved per month (90 days)",
+      "description": "Monthly cost of findings that disappeared in the last 90 days, whatever the reason. Estimates at us-east-1 list prices, without your discounts.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "finops-pg"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "finops-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT coalesce(sum(monthly_saving), 0) FROM savings_findings WHERE cloud = ANY(ARRAY[${cloud:singlequote}]::text[]) AND account_id = ANY(ARRAY[${account:singlequote}]::text[]) AND status='resolved' AND resolved_at > now() - interval '90 days'",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value"
+      }
+    },
+    {
+      "id": 5,
+      "type": "table",
+      "title": "Savings backlog",
+      "description": "Refreshed once a day. Hide one with: finops savings dismiss ID --reason \"...\"",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "finops-pg"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 24,
+        "h": 14
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "finops-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT id, confidence, monthly_saving AS \"USD/month\", kind, resource_id AS resource, name, owner, detail, now()::date - first_seen::date AS \"days open\", region, account_id AS account, cloud, last_seen AS \"last checked\" FROM savings_findings WHERE cloud = ANY(ARRAY[${cloud:singlequote}]::text[]) AND account_id = ANY(ARRAY[${account:singlequote}]::text[]) AND status='open' ORDER BY confidence, monthly_saving DESC NULLS LAST LIMIT 500",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "minWidth": 80
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "confidence"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "likely": {
+                        "color": "green",
+                        "index": 0
+                      },
+                      "review": {
+                        "color": "yellow",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "id"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 60
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "detail"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 380
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
+      "id": 6,
+      "type": "bargauge",
+      "title": "Likely savings by owner",
+      "description": "Estimates at us-east-1 list prices, without your discounts.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "finops-pg"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 18,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "finops-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT coalesce(nullif(owner, ''), '(no owner)') AS name, sum(monthly_saving) AS saving FROM savings_findings WHERE cloud = ANY(ARRAY[${cloud:singlequote}]::text[]) AND account_id = ANY(ARRAY[${account:singlequote}]::text[]) AND status='open' AND confidence='likely' GROUP BY 1 ORDER BY 2 DESC NULLS LAST LIMIT 15",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "color": {
+            "mode": "continuous-BlPu"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": true
+        }
+      }
+    },
+    {
+      "id": 7,
+      "type": "table",
+      "title": "Closed findings",
+      "description": "Resolved: no longer found. Dismissed: kept on purpose.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "finops-pg"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 18,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "finops-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT status, monthly_saving AS \"USD/month\", resource_id AS resource, dismiss_reason AS reason, coalesce(dismissed_at, resolved_at)::date AS closed, kind, owner, account_id AS account, region, cloud, detail FROM savings_findings WHERE cloud = ANY(ARRAY[${cloud:singlequote}]::text[]) AND account_id = ANY(ARRAY[${account:singlequote}]::text[]) AND status<>'open' ORDER BY closed DESC LIMIT 200",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "minWidth": 80
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "status"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "resolved": {
+                        "color": "green",
+                        "index": 0
+                      },
+                      "dismissed": {
+                        "color": "gray",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "closed"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 96
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      }
+    }
+  ],
+  "links": [
+    {
+      "title": "All clouds",
+      "type": "link",
+      "url": "/d/finops-all"
+    }
+  ]
+}

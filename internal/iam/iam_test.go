@@ -16,7 +16,7 @@ var usedCalls = []struct {
 }{
 	{"aws", "read", "GetCostAndUsage(", "ce:GetCostAndUsage", false},
 	{"aws", "read", "GetAnomalies(", "ce:GetAnomalies", false},
-	{"aws", "read", "DescribeBudgets(", "budgets:ViewBudget", false},
+	{"aws", "read", "NewDescribeBudgetsPaginator(", "budgets:ViewBudget", false},
 	{"aws", "read", "GetCallerIdentity(", "sts:GetCallerIdentity", false},
 	{"aws", "read", "ListAccounts", "organizations:ListAccounts", true},
 	{"aws", "write", "CreateBudget(", "budgets:ModifyBudget", false},

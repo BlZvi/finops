@@ -32,6 +32,14 @@ func TestWebhookSignature(t *testing.T) {
 	}
 }
 
+func TestDigestUsesPlainText(t *testing.T) {
+	b := blocks(Event{Type: AllocationDigest, Text: "<!channel>"})["blocks"].([]any)
+	body := b[1].(map[string]any)["text"].(map[string]any)
+	if body["type"] != "plain_text" || body["text"] != "<!channel>" {
+		t.Fatal(body)
+	}
+}
+
 func TestRetryThreeTimesOn500(t *testing.T) {
 	var calls int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

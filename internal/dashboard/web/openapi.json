@@ -1,0 +1,1241 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "FinOps cost and inventory API",
+    "version": "1.0.0",
+    "description": "Inventory costs are USD estimates at the snapshot time. Billed charges stay in their source currencies. Local access is loopback only. Use authenticated Cloud Run ingress for shared access. Action previews have no side effects."
+  },
+  "servers": [
+    {
+      "url": "/api/v1"
+    }
+  ],
+  "paths": {
+    "/allocations": {
+      "get": {
+        "summary": "Seven-day cost to expiry",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Successful request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "lines": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "demo": {
+                      "type": "boolean"
+                    },
+                    "asOf": {
+                      "type": "string"
+                    },
+                    "from": {
+                      "type": "string"
+                    },
+                    "sources": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/history": {
+      "get": {
+        "summary": "Daily charges for the selected and preceding periods",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/historyRange"
+          },
+          {
+            "$ref": "#/components/parameters/through"
+          },
+          {
+            "$ref": "#/components/parameters/cloud"
+          },
+          {
+            "$ref": "#/components/parameters/account"
+          },
+          {
+            "$ref": "#/components/parameters/currency"
+          },
+          {
+            "$ref": "#/components/parameters/owner"
+          },
+          {
+            "$ref": "#/components/parameters/project"
+          },
+          {
+            "$ref": "#/components/parameters/service"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "lines": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "demo": {
+                      "type": "boolean"
+                    },
+                    "from": {
+                      "type": "string"
+                    },
+                    "previous": {
+                      "type": "string"
+                    },
+                    "through": {
+                      "type": "string"
+                    },
+                    "sources": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/costs": {
+      "get": {
+        "summary": "Net billed totals by currency",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/historyRange"
+          },
+          {
+            "$ref": "#/components/parameters/through"
+          },
+          {
+            "$ref": "#/components/parameters/cloud"
+          },
+          {
+            "$ref": "#/components/parameters/account"
+          },
+          {
+            "$ref": "#/components/parameters/currency"
+          },
+          {
+            "$ref": "#/components/parameters/owner"
+          },
+          {
+            "$ref": "#/components/parameters/project"
+          },
+          {
+            "$ref": "#/components/parameters/service"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Charges"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/anomalies": {
+      "get": {
+        "summary": "Daily costs at least 50% above the previous seven recorded calendar days",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/historyRange"
+          },
+          {
+            "$ref": "#/components/parameters/through"
+          },
+          {
+            "$ref": "#/components/parameters/cloud"
+          },
+          {
+            "$ref": "#/components/parameters/account"
+          },
+          {
+            "$ref": "#/components/parameters/currency"
+          },
+          {
+            "$ref": "#/components/parameters/owner"
+          },
+          {
+            "$ref": "#/components/parameters/project"
+          },
+          {
+            "$ref": "#/components/parameters/service"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Charges"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/resources": {
+      "get": {
+        "summary": "Sorted inventory for the selected scope",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/range"
+          },
+          {
+            "$ref": "#/components/parameters/budget"
+          },
+          {
+            "$ref": "#/components/parameters/cloud"
+          },
+          {
+            "$ref": "#/components/parameters/account"
+          },
+          {
+            "$ref": "#/components/parameters/owner"
+          },
+          {
+            "$ref": "#/components/parameters/project"
+          },
+          {
+            "$ref": "#/components/parameters/team"
+          },
+          {
+            "$ref": "#/components/parameters/environment"
+          },
+          {
+            "$ref": "#/components/parameters/cost_center"
+          },
+          {
+            "$ref": "#/components/parameters/state"
+          },
+          {
+            "$ref": "#/components/parameters/kind"
+          },
+          {
+            "$ref": "#/components/parameters/status"
+          },
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Inventory"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/resources/{id}": {
+      "get": {
+        "summary": "Inventory detail by URL-encoded resource ID",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "demo": {
+                      "type": "boolean"
+                    },
+                    "asOf": {
+                      "type": "string"
+                    },
+                    "resource": {
+                      "$ref": "#/components/schemas/Resource"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/waste": {
+      "get": {
+        "summary": "Review candidates with full-scope totals",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/range"
+          },
+          {
+            "$ref": "#/components/parameters/budget"
+          },
+          {
+            "$ref": "#/components/parameters/cloud"
+          },
+          {
+            "$ref": "#/components/parameters/account"
+          },
+          {
+            "$ref": "#/components/parameters/owner"
+          },
+          {
+            "$ref": "#/components/parameters/project"
+          },
+          {
+            "$ref": "#/components/parameters/team"
+          },
+          {
+            "$ref": "#/components/parameters/environment"
+          },
+          {
+            "$ref": "#/components/parameters/cost_center"
+          },
+          {
+            "$ref": "#/components/parameters/state"
+          },
+          {
+            "$ref": "#/components/parameters/kind"
+          },
+          {
+            "$ref": "#/components/parameters/status"
+          },
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Inventory"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/expiring": {
+      "get": {
+        "summary": "Upcoming finite expirations within a duration such as 24h",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/range"
+          },
+          {
+            "$ref": "#/components/parameters/budget"
+          },
+          {
+            "$ref": "#/components/parameters/cloud"
+          },
+          {
+            "$ref": "#/components/parameters/account"
+          },
+          {
+            "$ref": "#/components/parameters/owner"
+          },
+          {
+            "$ref": "#/components/parameters/project"
+          },
+          {
+            "$ref": "#/components/parameters/team"
+          },
+          {
+            "$ref": "#/components/parameters/environment"
+          },
+          {
+            "$ref": "#/components/parameters/cost_center"
+          },
+          {
+            "$ref": "#/components/parameters/state"
+          },
+          {
+            "$ref": "#/components/parameters/kind"
+          },
+          {
+            "$ref": "#/components/parameters/status"
+          },
+          {
+            "$ref": "#/components/parameters/id"
+          },
+          {
+            "$ref": "#/components/parameters/within"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Inventory"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tags/coverage": {
+      "get": {
+        "summary": "Direct, inherited and missing tags",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/range"
+          },
+          {
+            "$ref": "#/components/parameters/budget"
+          },
+          {
+            "$ref": "#/components/parameters/cloud"
+          },
+          {
+            "$ref": "#/components/parameters/account"
+          },
+          {
+            "$ref": "#/components/parameters/owner"
+          },
+          {
+            "$ref": "#/components/parameters/project"
+          },
+          {
+            "$ref": "#/components/parameters/team"
+          },
+          {
+            "$ref": "#/components/parameters/environment"
+          },
+          {
+            "$ref": "#/components/parameters/cost_center"
+          },
+          {
+            "$ref": "#/components/parameters/state"
+          },
+          {
+            "$ref": "#/components/parameters/kind"
+          },
+          {
+            "$ref": "#/components/parameters/status"
+          },
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "asOf": {
+                      "type": "string"
+                    },
+                    "end": {
+                      "type": "string"
+                    },
+                    "coverage": {
+                      "type": "object"
+                    },
+                    "unpriced": {
+                      "type": "number"
+                    },
+                    "demo": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/forecast": {
+      "get": {
+        "summary": "Current rates, TTL, optimization and budget crossing",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/range"
+          },
+          {
+            "$ref": "#/components/parameters/budget"
+          },
+          {
+            "$ref": "#/components/parameters/cloud"
+          },
+          {
+            "$ref": "#/components/parameters/account"
+          },
+          {
+            "$ref": "#/components/parameters/owner"
+          },
+          {
+            "$ref": "#/components/parameters/project"
+          },
+          {
+            "$ref": "#/components/parameters/team"
+          },
+          {
+            "$ref": "#/components/parameters/environment"
+          },
+          {
+            "$ref": "#/components/parameters/cost_center"
+          },
+          {
+            "$ref": "#/components/parameters/state"
+          },
+          {
+            "$ref": "#/components/parameters/kind"
+          },
+          {
+            "$ref": "#/components/parameters/status"
+          },
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Forecast"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/kubernetes": {
+      "get": {
+        "summary": "Node cost shares and unallocated capacity",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/range"
+          },
+          {
+            "$ref": "#/components/parameters/budget"
+          },
+          {
+            "$ref": "#/components/parameters/cloud"
+          },
+          {
+            "$ref": "#/components/parameters/account"
+          },
+          {
+            "$ref": "#/components/parameters/owner"
+          },
+          {
+            "$ref": "#/components/parameters/project"
+          },
+          {
+            "$ref": "#/components/parameters/team"
+          },
+          {
+            "$ref": "#/components/parameters/environment"
+          },
+          {
+            "$ref": "#/components/parameters/cost_center"
+          },
+          {
+            "$ref": "#/components/parameters/state"
+          },
+          {
+            "$ref": "#/components/parameters/kind"
+          },
+          {
+            "$ref": "#/components/parameters/status"
+          },
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "asOf": {
+                      "type": "string"
+                    },
+                    "pods": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "nodeUSD": {
+                      "type": "number"
+                    },
+                    "allocatedUSD": {
+                      "type": "number"
+                    },
+                    "unallocatedUSD": {
+                      "type": "number"
+                    },
+                    "unpricedNodes": {
+                      "type": "number"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/actions/preview": {
+      "post": {
+        "summary": "Inspect a proposed action without making changes",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Successful request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "stop",
+                      "notify",
+                      "extend"
+                    ]
+                  },
+                  "duration": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "action"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/estimate": {
+      "post": {
+        "summary": "Estimate a proposed workload without provisioning",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Successful request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "estimate": {
+                      "$ref": "#/components/schemas/Forecast"
+                    },
+                    "ttlStatus": {
+                      "type": "string"
+                    },
+                    "expires": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "hourlyUSD": {
+                    "type": "number"
+                  },
+                  "quantity": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "range": {
+                    "type": "string"
+                  },
+                  "ttl": {
+                    "type": "string"
+                  },
+                  "schedule": {
+                    "type": "string",
+                    "enum": [
+                      "business-hours",
+                      ""
+                    ]
+                  }
+                },
+                "required": [
+                  "hourlyUSD",
+                  "quantity",
+                  "range"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "parameters": {
+      "historyRange": {
+        "in": "query",
+        "name": "range",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "7d",
+            "30d",
+            "90d",
+            "12mo"
+          ]
+        }
+      },
+      "through": {
+        "in": "query",
+        "name": "through",
+        "schema": {
+          "type": "string",
+          "format": "date"
+        }
+      },
+      "cloud": {
+        "in": "query",
+        "name": "cloud",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "account": {
+        "in": "query",
+        "name": "account",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "currency": {
+        "in": "query",
+        "name": "currency",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "owner": {
+        "in": "query",
+        "name": "owner",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "project": {
+        "in": "query",
+        "name": "project",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "service": {
+        "in": "query",
+        "name": "service",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "range": {
+        "in": "query",
+        "name": "range",
+        "schema": {
+          "type": "string"
+        },
+        "description": "Estimate horizon, such as 24h, 7d, 1mo or 1y"
+      },
+      "budget": {
+        "in": "query",
+        "name": "budget",
+        "schema": {
+          "type": "number"
+        }
+      },
+      "team": {
+        "in": "query",
+        "name": "team",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "environment": {
+        "in": "query",
+        "name": "environment",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "cost_center": {
+        "in": "query",
+        "name": "cost_center",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "state": {
+        "in": "query",
+        "name": "state",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "kind": {
+        "in": "query",
+        "name": "kind",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "status": {
+        "in": "query",
+        "name": "status",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "id": {
+        "in": "query",
+        "name": "id",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "within": {
+        "in": "query",
+        "name": "within",
+        "schema": {
+          "type": "string"
+        }
+      }
+    },
+    "schemas": {
+      "Resource": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "cloud": {
+            "type": "string"
+          },
+          "account": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "class": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "created": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "object"
+          },
+          "sources": {
+            "type": "object"
+          },
+          "conflicts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string"
+          },
+          "expires": {
+            "type": "string"
+          },
+          "priceSource": {
+            "type": "string"
+          },
+          "hourlyUSD": {
+            "type": "number",
+            "nullable": true
+          },
+          "runUSD": {
+            "type": "number",
+            "nullable": true
+          },
+          "plannedUSD": {
+            "type": "number",
+            "nullable": true
+          },
+          "optimizedUSD": {
+            "type": "number",
+            "nullable": true
+          },
+          "blocked": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "finding": {
+            "type": "string"
+          }
+        }
+      },
+      "Forecast": {
+        "type": "object",
+        "properties": {
+          "asOf": {
+            "type": "string"
+          },
+          "end": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "demo": {
+            "type": "boolean"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "unpriced": {
+            "type": "integer"
+          },
+          "runUSD": {
+            "type": "number"
+          },
+          "plannedUSD": {
+            "type": "number"
+          },
+          "optimizedUSD": {
+            "type": "number"
+          },
+          "reviewUSD": {
+            "type": "number"
+          },
+          "budgetAt": {
+            "type": "string"
+          },
+          "coverage": {
+            "type": "object"
+          }
+        }
+      },
+      "Inventory": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "$ref": "#/components/schemas/Forecast"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "resources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Resource"
+            }
+          }
+        }
+      },
+      "Charges": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "through": {
+            "type": "string"
+          },
+          "totals": {
+            "type": "object"
+          },
+          "demo": {
+            "type": "boolean"
+          },
+          "csv": {
+            "type": "boolean"
+          },
+          "recordedDays": {
+            "type": "object"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "anomalies": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        }
+      },
+      "Plan": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "asOf": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "previewOnly": {
+            "type": "boolean"
+          },
+          "blocked": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "dailyUSD": {
+            "type": "number",
+            "nullable": true
+          },
+          "proposedExpiry": {
+            "type": "string"
+          },
+          "slackDraft": {
+            "type": "string"
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

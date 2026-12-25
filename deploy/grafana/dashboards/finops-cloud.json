@@ -271,7 +271,7 @@
     {
       "id": 3,
       "type": "stat",
-      "title": "MoM % (same elapsed days)",
+      "title": "MoM % (same complete days)",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "finops-pg"
@@ -291,7 +291,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH c AS (SELECT coalesce(sum(cost),0) v FROM cost_daily WHERE day >= date_trunc('month', now())::date AND day <= now()::date AND cloud = ANY(ARRAY[${cloud:singlequote}]::text[]) AND account_id = ANY(ARRAY[${account:singlequote}]::text[]) AND service = ANY(ARRAY[${service:singlequote}]::text[]) AND (region = ANY(ARRAY[${region:singlequote}]::text[]) OR usage_type LIKE 'tag:%') AND CASE WHEN '$tag_key'='none' THEN usage_type NOT LIKE 'tag:%' ELSE (usage_type='tag:'||'$tag_key' AND tags->>'$tag_key' = ANY(ARRAY[${tag_value:singlequote}]::text[])) END), p AS (SELECT coalesce(sum(cost),0) v FROM cost_daily WHERE day >= date_trunc('month', now() - interval '1 month')::date AND day < date_trunc('month', now() - interval '1 month')::date + (now()::date - date_trunc('month', now())::date + 1) AND cloud = ANY(ARRAY[${cloud:singlequote}]::text[]) AND account_id = ANY(ARRAY[${account:singlequote}]::text[]) AND service = ANY(ARRAY[${service:singlequote}]::text[]) AND (region = ANY(ARRAY[${region:singlequote}]::text[]) OR usage_type LIKE 'tag:%') AND CASE WHEN '$tag_key'='none' THEN usage_type NOT LIKE 'tag:%' ELSE (usage_type='tag:'||'$tag_key' AND tags->>'$tag_key' = ANY(ARRAY[${tag_value:singlequote}]::text[])) END) SELECT CASE WHEN p.v=0 THEN NULL ELSE round(((c.v-p.v)/p.v*100)::numeric,1) END FROM c, p",
+          "rawSql": "WITH c AS (SELECT coalesce(sum(cost),0) v FROM cost_daily WHERE day >= date_trunc('month', now())::date AND day < now()::date AND cloud = ANY(ARRAY[${cloud:singlequote}]::text[]) AND account_id = ANY(ARRAY[${account:singlequote}]::text[]) AND service = ANY(ARRAY[${service:singlequote}]::text[]) AND (region = ANY(ARRAY[${region:singlequote}]::text[]) OR usage_type LIKE 'tag:%') AND CASE WHEN '$tag_key'='none' THEN usage_type NOT LIKE 'tag:%' ELSE (usage_type='tag:'||'$tag_key' AND tags->>'$tag_key' = ANY(ARRAY[${tag_value:singlequote}]::text[])) END), p AS (SELECT coalesce(sum(cost),0) v FROM cost_daily WHERE day >= date_trunc('month', now() - interval '1 month')::date AND day < least(date_trunc('month', now())::date, date_trunc('month', now() - interval '1 month')::date + (now()::date - date_trunc('month', now())::date)) AND cloud = ANY(ARRAY[${cloud:singlequote}]::text[]) AND account_id = ANY(ARRAY[${account:singlequote}]::text[]) AND service = ANY(ARRAY[${service:singlequote}]::text[]) AND (region = ANY(ARRAY[${region:singlequote}]::text[]) OR usage_type LIKE 'tag:%') AND CASE WHEN '$tag_key'='none' THEN usage_type NOT LIKE 'tag:%' ELSE (usage_type='tag:'||'$tag_key' AND tags->>'$tag_key' = ANY(ARRAY[${tag_value:singlequote}]::text[])) END) SELECT CASE WHEN p.v=0 THEN NULL ELSE round(((c.v-p.v)/p.v*100)::numeric,1) END FROM c, p",
           "refId": "A"
         }
       ],
@@ -321,7 +321,7 @@
     {
       "id": 4,
       "type": "stat",
-      "title": "Forecast (linear MTD run-rate)",
+      "title": "Forecast (run-rate of complete days)",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "finops-pg"
@@ -341,7 +341,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH m AS (SELECT coalesce(sum(cost),0) v, extract(day from coalesce(max(day), now()::date))::int d FROM cost_daily WHERE day >= date_trunc('month', now())::date AND day <= now()::date AND cloud = ANY(ARRAY[${cloud:singlequote}]::text[]) AND account_id = ANY(ARRAY[${account:singlequote}]::text[]) AND service = ANY(ARRAY[${service:singlequote}]::text[]) AND (region = ANY(ARRAY[${region:singlequote}]::text[]) OR usage_type LIKE 'tag:%') AND CASE WHEN '$tag_key'='none' THEN usage_type NOT LIKE 'tag:%' ELSE (usage_type='tag:'||'$tag_key' AND tags->>'$tag_key' = ANY(ARRAY[${tag_value:singlequote}]::text[])) END) SELECT CASE WHEN d=0 THEN 0 ELSE v/d*extract(day from (date_trunc('month', now()) + interval '1 month - 1 day')) END FROM m",
+          "rawSql": "WITH m AS (SELECT coalesce(sum(cost),0) v, now()::date - date_trunc('month', now())::date d FROM cost_daily WHERE day >= date_trunc('month', now())::date AND day < now()::date AND cloud = ANY(ARRAY[${cloud:singlequote}]::text[]) AND account_id = ANY(ARRAY[${account:singlequote}]::text[]) AND service = ANY(ARRAY[${service:singlequote}]::text[]) AND (region = ANY(ARRAY[${region:singlequote}]::text[]) OR usage_type LIKE 'tag:%') AND CASE WHEN '$tag_key'='none' THEN usage_type NOT LIKE 'tag:%' ELSE (usage_type='tag:'||'$tag_key' AND tags->>'$tag_key' = ANY(ARRAY[${tag_value:singlequote}]::text[])) END) SELECT CASE WHEN d>0 THEN v/d*extract(day from (date_trunc('month', now()) + interval '1 month - 1 day')) END FROM m",
           "refId": "A"
         }
       ],
@@ -623,6 +623,255 @@
       }
     },
     {
+      "id": 16,
+      "type": "table",
+      "title": "Top movers (last 7 complete days vs the 7 before)",
+      "description": "Largest cost changes by account and service. Ignores the dashboard time range. Provider billing data can lag a day, which lowers the last day.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "finops-pg"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 31,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "finops-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT service, account, round(\"last 7 days\" - \"7 days before\", 2) AS change, CASE WHEN \"7 days before\" > 0 THEN round((\"last 7 days\" - \"7 days before\") / \"7 days before\" * 100, 1) END AS \"change %\", \"last 7 days\", \"7 days before\", currency, cloud FROM ( SELECT cloud, coalesce((SELECT a.name || ' (' || a.account_id || ')' FROM accounts a WHERE a.cloud=cost_daily.cloud AND a.account_id=cost_daily.account_id), account_id) AS account, service, currency, round(coalesce(sum(cost) FILTER (WHERE day >= now()::date - 7), 0), 2) AS \"last 7 days\", round(coalesce(sum(cost) FILTER (WHERE day < now()::date - 7), 0), 2) AS \"7 days before\" FROM cost_daily WHERE day >= now()::date - 14 AND day < now()::date AND cloud = ANY(ARRAY[${cloud:singlequote}]::text[]) AND account_id = ANY(ARRAY[${account:singlequote}]::text[]) AND service = ANY(ARRAY[${service:singlequote}]::text[]) AND (region = ANY(ARRAY[${region:singlequote}]::text[]) OR usage_type LIKE 'tag:%') AND CASE WHEN '$tag_key'='none' THEN usage_type NOT LIKE 'tag:%' ELSE (usage_type='tag:'||'$tag_key' AND tags->>'$tag_key' = ANY(ARRAY[${tag_value:singlequote}]::text[])) END GROUP BY 1,2,3,4) w WHERE \"last 7 days\" <> \"7 days before\" ORDER BY abs(\"last 7 days\" - \"7 days before\") DESC LIMIT 20",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "minWidth": 80
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "account"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 190
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
+      "id": 17,
+      "type": "table",
+      "title": "Budget burn-down",
+      "description": "Average daily spend over the last 7 days of this month, and the day the budget runs out at that rate. 'This month' means before the month ends.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "finops-pg"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 31,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "finops-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH latest AS (SELECT DISTINCT ON (cloud, account_id, name) * FROM budgets_snapshot WHERE captured_at > now() - interval '3 days' AND cloud = ANY(ARRAY[${cloud:singlequote}]::text[]) AND account_id = ANY(ARRAY[${account:singlequote}]::text[]) ORDER BY cloud, account_id, name, captured_at DESC), base AS (SELECT DISTINCT ON (b.cloud, b.account_id, b.name) b.cloud, b.account_id, b.name, b.actual, b.captured_at FROM budgets_snapshot b JOIN latest l USING (cloud, account_id, name) WHERE b.captured_at >= greatest(l.captured_at - interval '7 days', date_trunc('month', l.captured_at)) AND b.actual <= l.actual ORDER BY b.cloud, b.account_id, b.name, b.captured_at), r AS (SELECT l.*, CASE WHEN l.captured_at - base.captured_at >= interval '1 day' THEN (l.actual - base.actual)::float8 / (extract(epoch FROM l.captured_at - base.captured_at)::float8 / 86400) END AS rate FROM latest l LEFT JOIN base USING (cloud, account_id, name)), o AS (SELECT r.*, CASE WHEN actual < limit_amount AND rate > 0 AND (limit_amount - actual)::float8 / rate < 3650 THEN (captured_at + (limit_amount - actual)::float8 / rate * interval '1 day')::date END AS out_on FROM r) SELECT name AS budget, CASE WHEN coalesce(limit_amount, 0) <= 0 THEN 'no limit' WHEN actual >= limit_amount THEN 'exceeded' WHEN rate IS NULL THEN 'not enough data' WHEN out_on < (date_trunc('month', now()) + interval '1 month')::date THEN 'this month' ELSE 'later' END AS status, out_on AS \"runs out\", actual, limit_amount AS \"limit\", round(rate::numeric, 2) AS \"per day\", currency, account_id AS account, cloud FROM o ORDER BY (actual >= limit_amount) DESC, out_on NULLS LAST",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "minWidth": 80
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "status"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "exceeded": {
+                        "color": "red",
+                        "index": 0
+                      },
+                      "this month": {
+                        "color": "orange",
+                        "index": 1
+                      },
+                      "later": {
+                        "color": "green",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "runs out"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 96
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
+      "id": 18,
+      "type": "timeseries",
+      "title": "Budget used (%)",
+      "description": "Spend as a share of the limit at every sync.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "finops-pg"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "finops-pg"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT captured_at AS time, account_id || ' / ' || name AS metric, actual / limit_amount * 100 AS used FROM budgets_snapshot WHERE $__timeFilter(captured_at) AND limit_amount > 0 AND cloud = ANY(ARRAY[${cloud:singlequote}]::text[]) AND account_id = ANY(ARRAY[${account:singlequote}]::text[]) ORDER BY 1",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "thresholdsStyle": {
+              "mode": "line"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 100
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 19,
+      "type": "table",
+      "title": "Collection cost and freshness (30 days)",
+      "description": "Hours since the last good sync. Billed requests are AWS Cost Explorer calls at $0.01 each. BigQuery scans are not counted.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "finops-pg"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 40,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "finops-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT c.name AS connection, round((extract(epoch FROM now() - max(s.finished_at) FILTER (WHERE s.status IN ('ok','partial'))) / 3600)::numeric, 1) AS \"hours ago\", count(s.id) AS runs, count(s.id) FILTER (WHERE s.status = 'error') AS failed, coalesce(sum(s.billed_requests), 0) AS \"billed requests\", round(coalesce(sum(s.billed_requests), 0) * 0.01, 2) AS \"cost USD\", c.cloud FROM connections_public c LEFT JOIN sync_runs s ON s.connection_id = c.id AND s.started_at > now() - interval '30 days' WHERE c.enabled AND c.mode = 'read' GROUP BY c.id, c.name, c.cloud ORDER BY 2 DESC NULLS FIRST",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "minWidth": 80
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
       "id": 10,
       "type": "table",
       "title": "Budgets (latest per budget)",
@@ -632,7 +881,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 31,
+        "y": 48,
         "w": 12,
         "h": 8
       },
@@ -723,7 +972,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 31,
+        "y": 48,
         "w": 12,
         "h": 8
       },
@@ -776,7 +1025,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 39,
+        "y": 56,
         "w": 12,
         "h": 8
       },
@@ -848,7 +1097,7 @@
       },
       "gridPos": {
         "x": 12,
-        "y": 39,
+        "y": 56,
         "w": 12,
         "h": 8
       },
@@ -897,7 +1146,7 @@
       "title": "Ask the AI",
       "gridPos": {
         "x": 0,
-        "y": 47,
+        "y": 64,
         "w": 24,
         "h": 5
       },
@@ -916,7 +1165,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 52,
+        "y": 69,
         "w": 24,
         "h": 4
       },
@@ -952,6 +1201,11 @@
       "title": "Cloud (all)",
       "type": "link",
       "url": "/d/finops-cloud"
+    },
+    {
+      "title": "Savings",
+      "type": "link",
+      "url": "/d/finops-savings"
     }
   ]
 }

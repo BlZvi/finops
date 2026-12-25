@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 
@@ -95,10 +96,20 @@ func (s *Store) UpsertAccount(ctx context.Context, a Account, mode string) error
 			a.Cloud, a.ID, a.Name, a.ConnectionID, a.ParentID, tags)
 		return err
 	}
-	_, err := s.Pool.Exec(ctx, `INSERT INTO accounts (cloud,account_id,name,connection_id,parent_id,tags)
+	// A legacy sync and an allocation sync replace different base dimensions.
+	// Never let either silently replace an active reader's incompatible data.
+	result, err := s.Pool.Exec(ctx, `INSERT INTO accounts (cloud,account_id,name,connection_id,parent_id,tags)
 		VALUES ($1,$2,$3,$4,NULLIF($5,''),$6)
-		ON CONFLICT (cloud,account_id) DO UPDATE SET name=$3, connection_id=$4, parent_id=NULLIF($5,''), tags=$6`,
+		ON CONFLICT (cloud,account_id) DO UPDATE SET name=$3, connection_id=$4, parent_id=NULLIF($5,''), tags=$6
+		WHERE NOT EXISTS (
+			SELECT 1 FROM connections prev JOIN connections incoming ON incoming.id=$4
+			WHERE prev.id=accounts.connection_id AND prev.enabled
+			  AND (prev.spec->'params'->>'billing_mode') IS DISTINCT FROM (incoming.spec->'params'->>'billing_mode')
+		)`,
 		a.Cloud, a.ID, a.Name, a.ConnectionID, a.ParentID, tags)
+	if err == nil && result.RowsAffected() == 0 {
+		return fmt.Errorf("account %s/%s already has an enabled reader using another billing mode", a.Cloud, a.ID)
+	}
 	return err
 }
 
@@ -147,7 +158,7 @@ func (s *Store) ReplaceCosts(ctx context.Context, cloud, account string, from ti
 	type key struct {
 		day                string
 		svc, region, usage string
-		tags               string
+		tags, currency     string
 	}
 	agg := map[key]*core.CostRow{}
 	var order []key
@@ -160,7 +171,10 @@ func (s *Store) ReplaceCosts(ctx context.Context, cloud, account string, from ti
 		if r.Tags == nil {
 			tj = []byte("{}")
 		}
-		k := key{r.Day.Format("2006-01-02"), r.Service, r.Region, r.UsageType, string(tj)}
+		if r.Currency == "" {
+			r.Currency = "USD"
+		}
+		k := key{r.Day.Format("2006-01-02"), r.Service, r.Region, r.UsageType, string(tj), r.Currency}
 		if e, ok := agg[k]; ok {
 			e.Cost += r.Cost
 			continue
@@ -174,11 +188,7 @@ func (s *Store) ReplaceCosts(ctx context.Context, cloud, account string, from ti
 		if r.Day.Before(from) {
 			continue
 		}
-		cur := r.Currency
-		if cur == "" {
-			cur = "USD"
-		}
-		data = append(data, []any{r.Day, cloud, account, k.svc, k.region, k.usage, []byte(k.tags), r.Cost, cur})
+		data = append(data, []any{r.Day, cloud, account, k.svc, k.region, k.usage, []byte(k.tags), r.Cost, k.currency})
 	}
 	if _, err := tx.CopyFrom(ctx, pgx.Identifier{"cost_daily"},
 		[]string{"day", "cloud", "account_id", "service", "region", "usage_type", "tags", "cost", "currency"},
@@ -228,17 +238,29 @@ func (s *Store) SaveBudgets(ctx context.Context, cloud, account string, bs []cor
 	return nil
 }
 
+// dayOrNull keeps an unset day (an anomaly that is still ongoing) out of the year 1.
+func dayOrNull(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	return &t
+}
+
 // SaveAnomalies upserts anomalies and returns those that were new.
 func (s *Store) SaveAnomalies(ctx context.Context, cloud, account string, as []core.Anomaly) ([]core.Anomaly, error) {
 	var fresh []core.Anomaly
 	for _, a := range as {
-		tag, err := s.Pool.Exec(ctx, `INSERT INTO anomalies (id,cloud,account_id,service,start_day,end_day,impact,source)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (id) DO NOTHING`,
-			a.ID, cloud, account, a.Service, a.StartDay, a.EndDay, a.Impact, a.Source)
+		var isNew bool
+		// xmax is 0 only on a row this statement inserted.
+		err := s.Pool.QueryRow(ctx, `INSERT INTO anomalies (id,cloud,account_id,service,start_day,end_day,impact,source)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+			ON CONFLICT (id) DO UPDATE SET service=$4, start_day=$5, end_day=$6, impact=$7
+			RETURNING xmax = 0`,
+			a.ID, cloud, account, a.Service, dayOrNull(a.StartDay), dayOrNull(a.EndDay), a.Impact, a.Source).Scan(&isNew)
 		if err != nil {
 			return nil, err
 		}
-		if tag.RowsAffected() > 0 {
+		if isNew {
 			fresh = append(fresh, a)
 		}
 	}
@@ -409,10 +431,36 @@ func (s *Store) SaveAIRun(ctx context.Context, question, model, answer string, s
 func (s *Store) SlowSyncedAt(ctx context.Context, cloud, id string) (time.Time, error) {
 	var t *time.Time
 	err := s.Pool.QueryRow(ctx, `SELECT slow_synced_at FROM accounts WHERE cloud=$1 AND account_id=$2`, cloud, id).Scan(&t)
-	if err == pgx.ErrNoRows || t == nil {
+	if err == pgx.ErrNoRows || (err == nil && t == nil) {
 		return time.Time{}, nil
 	}
+	if err != nil {
+		return time.Time{}, err
+	}
 	return *t, err
+}
+
+// SyncedAt returns when the account's costs were last collected (zero if never).
+func (s *Store) SyncedAt(ctx context.Context, cloud, id string) (time.Time, error) {
+	var t *time.Time
+	err := s.Pool.QueryRow(ctx, `SELECT last_synced_at FROM accounts WHERE cloud=$1 AND account_id=$2`, cloud, id).Scan(&t)
+	if err == pgx.ErrNoRows || (err == nil && t == nil) {
+		return time.Time{}, nil
+	}
+	if err != nil {
+		return time.Time{}, err
+	}
+	return *t, nil
+}
+
+// SpendSince sums stored cost from a day on. complete is false when collection started after that
+// day, so the sum would be too low.
+func (s *Store) SpendSince(ctx context.Context, cloud, id string, from time.Time) (spend float64, currency string, complete bool, err error) {
+	err = s.Pool.QueryRow(ctx, `SELECT coalesce(sum(cost),0)::float8, coalesce(max(currency),'USD'),
+		EXISTS (SELECT FROM cost_daily WHERE cloud=$1 AND account_id=$2 AND day<=$3)
+		FROM cost_daily WHERE cloud=$1 AND account_id=$2 AND day>=$3 AND usage_type NOT LIKE 'tag:%'`, cloud, id, from).
+		Scan(&spend, &currency, &complete)
+	return
 }
 
 // TouchSlow records that the slow passes just completed for the account.
