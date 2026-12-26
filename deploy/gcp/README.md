@@ -4,7 +4,7 @@ This setup runs one Go service with an embedded UI. A dedicated Google service a
 
 ## Try it locally
 
-From the repository root with Go 1.26, run `go run ./cmd/finops dashboard --demo --addr 127.0.0.1:8097`. Open [the demo](http://127.0.0.1:8097). Sample data stays in memory. `go run ./cmd/finops digest --demo` previews the Slack text offline.
+From the repository root with Go 1.27, run `go run ./cmd/finops dashboard --demo --addr 127.0.0.1:8097`. Open [the demo](http://127.0.0.1:8097). Sample data stays in memory. `go run ./cmd/finops digest --demo` previews the Slack text offline.
 
 To view an existing allocation database, set `FINOPS_DATABASE_URL` in your environment and run `go run ./cmd/finops dashboard --addr 127.0.0.1:8097`. Use `--worker billing` to limit the view. The local HTTP server has no login, so keep it on loopback. Over loopback it only answers to `localhost` or a loopback IP as the Host; a reverse proxy on the same machine must send one of these.
 

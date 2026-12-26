@@ -145,7 +145,7 @@ func (h *Handler) saveToSlack(ctx context.Context, content []byte, filename stri
 		channel = channel[1:]
 	}
 
-	file, err := client.UploadFileV2(slack.UploadFileV2Parameters{
+	file, err := client.UploadFileContext(ctx, slack.UploadFileParameters{
 		Channel:  channel,
 		Filename: filename,
 		FileSize: len(content),

@@ -1,5 +1,5 @@
 # Build stage
-FROM golang:1.26-alpine AS builder
+FROM golang:1.27-alpine AS builder
 
 WORKDIR /app
 
@@ -15,7 +15,7 @@ ARG VERSION=dev
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags "-s -w -X main.Version=${VERSION}" -o /finops ./cmd/finops
 
 # Runtime stage
-FROM alpine:3.23
+FROM alpine:3.25
 
 # Install ca-certificates for HTTPS
 RUN apk add --no-cache ca-certificates tzdata
