@@ -4,7 +4,7 @@
 
 ## Billing trends and cost to expiry
 
-Start the local dashboard with Go 1.26 from the repository root. Demo mode uses example charges and needs no database or cloud credentials.
+Start the local dashboard with Go 1.27 from the repository root. Demo mode uses example charges and needs no database or cloud credentials.
 
 ```sh
 go run ./cmd/finops dashboard --demo --addr 127.0.0.1:8097
