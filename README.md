@@ -1,26 +1,138 @@
 # FinOps Dashboard
 
-**Multi-cloud FinOps Dashboard** - Cost monitoring, auditing, and reporting for AWS, Azure, and GCP.
+Track AWS, Azure and GCP spending by owner and project. Use a time-to-live (TTL) tag to estimate costs until a workload expires.
 
-## Billing trends and cost to expiry
+## Try it locally
 
-Start the local dashboard with Go 1.27 from the repository root. Demo mode uses example charges and needs no database or cloud credentials.
+From the repository root, use [Go 1.27.5 or newer](go.mod) to start with sample data. No cloud login or database is needed.
 
 ```sh
 go run ./cmd/finops dashboard --demo --addr 127.0.0.1:8097
 ```
 
-Open [Billing trends](http://127.0.0.1:8097/#trends) to compare 7, 30 or 90 completed UTC days or 12 completed calendar months against the preceding period. Choose an end date to review older bills. Filter by currency, cloud, account (the GCP project ID), owner or project tag. Group spending by service, account, owner, project tag or cloud. Use the arrow keys on the chart or select **View data** for exact amounts.
+Open [the dashboard](http://127.0.0.1:8097). Press Ctrl+C to stop it before starting another example on the same port. Keep the local server on `127.0.0.1` because it has no login.
 
-Open [Resources](http://127.0.0.1:8097/#resources) for inventory estimates, direct and inherited owners, tag coverage, expiry and schedule scenarios, Kubernetes cost allocation and lifecycle previews. See the [inventory and API guide](docs/inventory.md) for GCP, AWS and Azure readers, FOCUS exports, rate files and [OpenAPI](http://127.0.0.1:8097/api/v1/openapi.json).
+| Open | What to try |
+| --- | --- |
+| [Resources](http://127.0.0.1:8097/#resources) | Choose an account and owner. Switch between hour, day, week, month and year. Compare current rates with the TTL plan. Select a VM or disk to see its tags and pricing source. |
+| [Billing trends](http://127.0.0.1:8097/#trends) | Compare 7, 30 or 90 complete UTC days or 12 complete months. Filter by currency and group by service or owner. Missing days appear as gaps. |
+| [Cost to expiry](http://127.0.0.1:8097/#expiry) | Open a project to see the last seven complete days of charges, estimated remaining spend and charges after expiry. |
 
-[Cost to expiry](http://127.0.0.1:8097/#expiry) always uses the last seven completed days. Click a project for its TTL, first and last billing dates and estimate. Preview the Slack digest with `go run ./cmd/finops digest --demo`.
+Tag a workload with `owner=platform`, `project=checkout` and `ttl=72h`. If a VM costs $0.20/hour and has 10 hours left, the next day's estimate is **$2.00 with TTL** or **$4.80 if left running**. The dashboard only previews actions. Reaching the TTL does not stop the VM.
 
-To view a local file of daily net charges, run `go run ./cmd/finops dashboard --billing-csv daily.csv --addr 127.0.0.1:8097`. See the [daily CSV format and history rules](deploy/gcp/README.md#billing-history). The dashboard reads the file at startup and keeps it in memory.
+Inventory counts a relative TTL from creation. Billing counts it from the group's first recorded day. Use a date like `ttl=2027-03-01` when the start is unknown. A missing TTL keeps the full cost in fixed-range estimates.
 
-For real billing, follow the [GCP rollout and trust guide](deploy/gcp/README.md). It covers Terraform, cross-project BigQuery, Google federation into AWS and Azure, PostgreSQL, sync checks and the Slack bot. See the [connection example](examples/allocation.toml).
+## Use your own data locally
 
-The new allocation mode groups charges by `owner`, `project` and `ttl`. It estimates spend until expiry, separates currencies and flags spend after expiry. Legacy CLI and Grafana reports keep their existing monthly calculations. Use one billing mode per account.
+Run `go install ./cmd/finops` with your Go bin directory on `PATH`, or replace `finops` below with `go run ./cmd/finops`. Run the CLI on the machine where you're signed in. Use only the clouds you need.
+
+| Cloud | Sign in | Default configuration |
+| --- | --- | --- |
+| AWS | For an existing SSO profile, run `aws sso login --profile reader`. Check the account with `aws sts get-caller-identity --profile reader`. | [`~/.aws/config` and `~/.aws/credentials`](https://docs.aws.amazon.com/sdkref/latest/guide/file-location.html) |
+| GCP | Run `gcloud auth login` for `--gcloud`. For the SDK, billing sync and Terraform, run `gcloud auth application-default login`. | [`~/.config/gcloud`](https://docs.cloud.google.com/sdk/docs/configurations) or `%APPDATA%\gcloud` on Windows. [Application Default Credentials](https://docs.cloud.google.com/docs/authentication/application-default-credentials) are separate from the CLI login. |
+| Azure | Run `az login` and use `az account list --output table` to find your subscription ID. | [`~/.azure`](https://learn.microsoft.com/en-us/cli/azure/azure-cli-configuration) |
+
+### Estimate VMs and disks
+
+Create a `tmp` directory if needed. Replace the example IDs and run **one** inventory command. To combine clouds, put their flags in one command with a single `--out`.
+
+```sh
+finops inventory --aws-profile reader --aws-account 123456789012 --aws-region us-east-1 --out tmp/inventory.json
+finops inventory --gcloud --gcp-project "project-a,project-b" --out tmp/inventory.json
+finops inventory --azure-subscription SUBSCRIPTION_ID --out tmp/inventory.json
+```
+
+Open the saved snapshot with the following command.
+
+```sh
+finops dashboard --inventory tmp/inventory.json --addr 127.0.0.1:8097
+```
+
+You need read access to EC2 instances and EBS volumes on AWS, project metadata and Compute Engine instances and disks on GCP, or VMs and managed disks on Azure. The snapshot contains resource names and tags. Keep it private. To refresh it, export to a **new filename** and restart the dashboard with that file.
+
+AWS and Azure need `--rates rates.json` on the inventory command for pricing. Replace the illustrative prices in the [example rate file](examples/inventory-rates.json) with your own. GCP includes selected `us-central1` rates. Unpriced resources stay visible and are excluded from totals.
+
+### View billing history
+
+Inventory alone leaves billing charts empty. If you already have a [daily billing CSV](deploy/gcp/README.md#local-csv) or [FOCUS export](docs/inventory.md#costs-and-time), open it locally. Add `--inventory tmp/inventory.json` to see both views together.
+
+```sh
+finops dashboard --billing-csv charges.csv --addr 127.0.0.1:8097
+```
+
+For direct billing queries, set `FINOPS_DATABASE_URL` to the connection string for a dedicated PostgreSQL database. The database user must be able to create roles. Give your local identities the [billing access](#2-grant-billing-access) for their sources. Run the migration once, add only the connections you need, then sync. **Provider queries can incur charges.**
+
+```sh
+finops db migrate
+finops connections add --worker billing --cloud aws --name aws-local --method profile --param profile=reader --param billing_mode=allocation
+finops connections add --worker billing --cloud gcp --name gcp-local --method adc --param project_id=PROJECT_ID --param job_project=HOST_PROJECT --param billing_export_table=PROJECT.DATASET.TABLE --param billing_mode=allocation
+finops connections add --worker billing --cloud azure --name azure-local --method azure_cli --param subscription_id=SUBSCRIPTION_ID --param billing_mode=allocation
+
+finops sync --worker billing --days 60
+finops dashboard --worker billing --addr 127.0.0.1:8097
+```
+
+Check **Sources** for each connection's last successful sync. Refreshing the page reads stored data. Repeat `finops sync --worker billing --days 60` to collect newer bills.
+
+## Deploy on Google Cloud Run
+
+The Terraform deployment runs the dashboard and a billing worker on Cloud Run. Cloud SQL stores the history. This setup collects bills only. The Resources tab needs a separate inventory snapshot.
+
+Use a GCP host project with billing enabled, Terraform 1.11+, Docker and the Google Cloud CLI. The deployer needs permission to create the infrastructure and grant access. Cloud Run, Cloud SQL and collection can incur charges. See the [deployment guide](deploy/gcp/README.md#before-provisioning) for the full PowerShell commands.
+
+### 1. Create the service account and registry
+
+Run `gcloud auth login` and `gcloud auth application-default login`. Copy [terraform.tfvars.example](deploy/gcp/terraform.tfvars.example) to `deploy/gcp/terraform.tfvars`. Set `project_id`, `region`, `name` and `viewers`. Leave `image` and the billing sources unset for the first apply.
+
+Set `TF_VAR_database_password` from a password manager. Use 32–128 random letters, digits, underscores or hyphens. Keep the same value for future applies. Run these commands from the repository root and review each plan before applying.
+
+```sh
+terraform -chdir=deploy/gcp init
+terraform -chdir=deploy/gcp plan
+terraform -chdir=deploy/gcp apply
+terraform -chdir=deploy/gcp output
+```
+
+### 2. Grant billing access
+
+Configure at least one source. For GCP, enable [Cloud Billing export to BigQuery](https://docs.cloud.google.com/billing/docs/how-to/export-data-bigquery-tables/standard-usage) and wait for rows to arrive.
+
+AWS and Azure trust the Google service account through federation. Set `TF_VAR_google_subject` to the numeric `google_subject` output and follow the [reader setup commands](deploy/gcp/README.md#2-connect-the-authorized-billing-sources) in each target account or subscription. Use separate Terraform state per target.
+
+| Source | Access granted | What to set in `terraform.tfvars` |
+| --- | --- | --- |
+| GCP | [BigQuery Job User](https://docs.cloud.google.com/bigquery/docs/access-control) on the host project and BigQuery Data Viewer on each billing export table or authorized view | Map project IDs to `project.dataset.table` in `gcp_exports`. Use a restricted view if the table covers other projects. |
+| AWS | The [AWS module](deploy/gcp/aws-reader) creates `FinOpsBillingReader` with `ce:GetCostAndUsage`. Enable [Cost Explorer](https://docs.aws.amazon.com/cost-management/latest/userguide/ce-access.html) and [activate the allocation tags](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/activating-tags.html). | Add the returned `role_arn` to `aws_roles`. |
+| Azure | The [Azure module](deploy/gcp/azure-reader) creates a federated Entra app with [Cost Management Reader](https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/assign-access-acm-data) on the subscription. | Map the subscription ID to `tenant_id` and the returned `client_id` in `azure_subscriptions`. |
+
+Terraform grants the service account `roles/cloudsql.client` and `roles/secretmanager.secretAccessor` on the required secrets. Named viewers get [Cloud Run Invoker](https://docs.cloud.google.com/run/docs/securing/managing-access) (`roles/run.invoker`). Keep local credential files off the server.
+
+### 3. Publish and start the dashboard
+
+Use the `image_repository` output for `REPOSITORY` and its hostname for `REGION-docker.pkg.dev`. Choose a new tag for each release.
+
+```sh
+gcloud auth configure-docker REGION-docker.pkg.dev
+docker build --platform linux/amd64 -t REPOSITORY:release-1 .
+docker push REPOSITORY:release-1
+```
+
+Set `image` in `terraform.tfvars` to `REPOSITORY@sha256:...` using the digest printed by Docker. Keep it set on later deployments. Replace `SERVICE_NAME`, `HOST_PROJECT` and `REGION` with the values from step 1.
+
+```sh
+terraform -chdir=deploy/gcp plan
+terraform -chdir=deploy/gcp apply
+gcloud run services proxy SERVICE_NAME --project HOST_PROJECT --region REGION --port 8098
+```
+
+Open [the authenticated dashboard](http://127.0.0.1:8098) and check [service health](http://127.0.0.1:8098/healthz). Wait for **Sources** to show a successful sync for every account. The worker checks at startup and every six hours. Billing data normally refreshes about once a day.
+
+## Reference
+
+See the [inventory and API guide](docs/inventory.md), [billing configuration](examples/allocation.toml) and [Slack digest setup](deploy/gcp/README.md#optional-slack-bot). Preview the digest offline with `finops digest --demo`.
+
+<details>
+<summary>CLI commands, Docker Compose, Grafana, Slack and development</summary>
 
 ### Estimate by hour, day, week, month or year
 
@@ -320,6 +432,7 @@ finops sync --days 30
 | `finops digest [--demo]` | preview the owner digest, with explicit Slack delivery available via `--send-to NAME` |
 | `finops rules plan\|apply\|list\|rm\|run` | budgets, anomaly monitors, report exports (`examples/*.yaml`) |
 | `finops savings list\|dismiss\|reopen` | savings backlog found by the daily audit |
+| `finops slack report [--send\|--demo]` | print the daily report, or send it now |
 | `finops notify add\|import\|list\|test` | Slack and signed-webhook channels |
 | `finops ai ask "..."` | LLM with read-only tools and SQL |
 | `finops iam render --cloud C --mode read\|write` | print the least-privilege policy |
@@ -328,6 +441,31 @@ finops sync --days 30
 chain, profile, keys, AssumeRole, role chain, web identity, GCP federation, organization discovery,
 Azure secret/certificate/managed identity/workload identity/federation/CLI, GCP ADC/key/
 impersonation/workload identity federation). Secrets in config files must be `env:VAR` or `file:/path`.
+
+### Slack bot
+
+`finops serve` can post a daily report and answer questions in one channel. It uses Socket Mode, so
+it needs no public address.
+
+1. Create an app from [`deploy/slack/manifest.yaml`](deploy/slack/manifest.yaml) at
+   <https://api.slack.com/apps> and install it.
+2. Copy the bot token (`xoxb-...`). Under Basic Information, create an app-level token (`xapp-...`)
+   with the scope `connections:write`.
+3. Invite the bot to a channel. Everyone in that channel can read the costs; the bot refuses to
+   answer anywhere else.
+4. Add `[slack_bot]` to the config file (see `config.example.toml`), set `SLACK_BOT_TOKEN` and
+   `SLACK_APP_TOKEN`, and start `finops serve --config-file config.toml`.
+
+The report covers spend, a forecast, new anomalies, top movers, budgets running out, new savings and
+sources with missing data. Mention the bot with `report`, `ttl [owner or project]`, `anomalies`,
+`movers`, `budgets` or `savings`.
+
+The TTL forecast carries the daily average of the last 7 days forward and stops each workload at its
+TTL. It lists what still bills after its TTL and what has no valid TTL. It needs connections with
+`billing_mode = "allocation"`, which collect owner, project and TTL.
+
+With Docker Compose, mount the config file into the `finops` service and set
+`command: ["serve", "--config-file", "/etc/finops/config.toml"]`.
 
 ### What the numbers mean
 
@@ -342,6 +480,11 @@ impersonation/workload identity federation). Secrets in config files must be `en
   anomaly passes are billed per request on AWS, so scheduled runs repeat them at most every
   `slow_sync_interval` (23h, so a daily slot is not missed); the untagged totals refresh every run.
   Azure tag queries follow the same interval, because Cost Management limits queries.
+  GCP labels are always lowercase, so `Team` also collects the label `team`.
+- **Showback**: the Showback dashboard splits the bill by any collected tag, or by owner and project
+  for `billing_mode = "allocation"`. Costs without the tag appear as "(untagged)".
+- **Anomalies**: AWS uses Cost Anomaly Detection. GCP, Azure and `billing_mode = "allocation"` compare
+  each of the last two complete days with the 14 days before it (`anomaly_min_impact`).
 - **Late corrections**: each run rewrites the last 3 days, or back to 3 days before the last good
   sync after an outage. Restated older days need a larger `--days`.
 - **AWS cost**: Cost Explorer is $0.01 per request. `sync_runs.billed_requests` records the
@@ -484,6 +627,8 @@ make lint
 make build-all
 ```
 
-## 📄 License
+</details>
+
+## License
 
 MIT License - see [LICENSE](LICENSE) for details.

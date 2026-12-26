@@ -495,6 +495,11 @@
       "title": "All clouds",
       "type": "link",
       "url": "/d/finops-all"
+    },
+    {
+      "title": "Showback",
+      "type": "link",
+      "url": "/d/finops-showback"
     }
   ]
 }

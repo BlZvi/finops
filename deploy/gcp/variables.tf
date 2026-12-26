@@ -92,3 +92,18 @@ variable "master_key_secret" {
   type        = object({ id = string, version = number })
   default     = null
 }
+
+variable "slack" {
+  description = "Optional Slack bot: daily report and answers in one channel. The tokens stay in existing Secret Manager secrets."
+  type = object({
+    channel          = string
+    report_schedule  = optional(string, "0 8 * * *")
+    bot_token_secret = object({ id = string, version = number })
+    app_token_secret = object({ id = string, version = number })
+  })
+  default = null
+  validation {
+    condition     = var.slack == null || can(regex("^[CG][A-Z0-9]{6,}$", var.slack.channel))
+    error_message = "Use the channel ID, such as C0123456789, not its name."
+  }
+}

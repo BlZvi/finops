@@ -49,7 +49,7 @@ func expand(q, account string) string {
 	q = timeFilter.ReplaceAllString(q, "$1 BETWEEN now() - interval '30 days' AND now()")
 	return strings.NewReplacer("${cloud:singlequote}", "'aws'", "${account:singlequote}", "'"+account+"'",
 		"${service:singlequote}", "'EC2','S3'", "${region:singlequote}", "'us-east-1'", "${tag_value:singlequote}", "''",
-		"$tag_key", "none", "$granularity", "day", "$__timeFrom()", "(now() - interval '30 days')", "$__timeTo()", "now()").Replace(q)
+		"$tag_key", "none", "$group_by", "Team", "$granularity", "day", "$__timeFrom()", "(now() - interval '30 days')", "$__timeTo()", "now()").Replace(q)
 }
 
 // asGrafana runs one panel query as the read-only role Grafana logs in with.

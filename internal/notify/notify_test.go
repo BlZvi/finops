@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -66,5 +67,12 @@ func TestEventFilter(t *testing.T) {
 	n.Send(context.Background(), Event{Type: RuleFailed})
 	if calls != 1 {
 		t.Fatalf("calls=%d", calls)
+	}
+}
+
+func TestTitleCannotMention(t *testing.T) {
+	b, _ := json.Marshal(blocks(Event{Type: AnomalyDetected, Title: "Cost anomaly: <!channel>"}))
+	if strings.Contains(string(b), "<!channel>") || !strings.Contains(string(b), `\u0026lt;!channel\u0026gt;`) {
+		t.Fatal(string(b))
 	}
 }

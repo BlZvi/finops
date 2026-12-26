@@ -54,6 +54,27 @@ run "encrypted_channels" {
   }
 }
 
+run "slack_bot" {
+  command = plan
+  variables {
+    image       = "europe-west1-docker.pkg.dev/finops-sandbox/finops-ttl/finops:test"
+    gcp_exports = { "project-a" = "export-project.costs.charges" }
+    slack = {
+      channel          = "C0123456789"
+      bot_token_secret = { id = "slack-bot", version = 1 }
+      app_token_secret = { id = "slack-app", version = 2 }
+    }
+  }
+  assert {
+    condition     = length(google_secret_manager_secret_iam_member.slack) == 2 && length(setintersection(["SLACK_BOT_TOKEN", "SLACK_APP_TOKEN"], [for e in google_cloud_run_v2_service.dashboard[0].template[0].containers[0].env : e.name])) == 2
+    error_message = "The service must read both Slack tokens."
+  }
+  assert {
+    condition     = jsondecode(google_secret_manager_secret_version.connections[0].secret_data).slack_bot.report_schedule == "0 8 * * *"
+    error_message = "The report needs its default schedule."
+  }
+}
+
 run "public_invoker_rejected" {
   command = plan
   variables { viewers = ["allUsers"] }

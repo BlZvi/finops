@@ -12,6 +12,7 @@ import (
 	"log"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/slack-go/slack"
@@ -158,8 +159,12 @@ func (n *Notifier) post(ctx context.Context, url string, body []byte, hdr map[st
 	return nil
 }
 
+// escape stops text from becoming a Slack link or mention.
+var escape = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
+
 func blocks(ev Event) map[string]any {
-	head := fmt.Sprintf("*%s*", ev.Title)
+	title := escape.Replace(ev.Title) // may contain cloud tag values
+	head := fmt.Sprintf("*%s*", title)
 	text := ev.Text
 	textType := "mrkdwn"
 	if ev.Type == AllocationDigest {
@@ -169,7 +174,7 @@ func blocks(ev Event) map[string]any {
 		text += fmt.Sprintf("\n_%s %s_", ev.Cloud, ev.AccountID)
 	}
 	return map[string]any{
-		"text": ev.Title,
+		"text": title,
 		"blocks": []any{
 			map[string]any{"type": "section", "text": map[string]any{"type": "mrkdwn", "text": head}},
 			map[string]any{"type": "section", "text": map[string]any{"type": textType, "text": text}},
@@ -197,7 +202,7 @@ func (n *Notifier) once(ctx context.Context, c Channel, ev Event) error {
 		}
 		sb = msg.Blocks.BlockSet
 		_, _, err := slack.New(c.Secret).PostMessageContext(ctx, c.Channel,
-			slack.MsgOptionText(ev.Title, false), slack.MsgOptionBlocks(sb...))
+			slack.MsgOptionText(ev.Title, true), slack.MsgOptionBlocks(sb...))
 		return err
 	case KindWebhook:
 		body, _ := json.Marshal(ev)

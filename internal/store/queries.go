@@ -208,10 +208,16 @@ type SyncRun struct {
 	Billed       int // billed API requests made by this run
 }
 
-// InsertSyncRun records a run finished now.
+// InsertSyncRun records a run finished now and drops history older than 90 days. The last good
+// run of every connection stays, because the staleness check needs it.
 func (s *Store) InsertSyncRun(ctx context.Context, r SyncRun) error {
 	_, err := s.Pool.Exec(ctx, `INSERT INTO sync_runs (connection_id, started_at, finished_at, status, error, rows, billed_requests)
 		VALUES ($1,$2,now(),$3,NULLIF($4,''),$5,$6)`, r.ConnectionID, r.Started, r.Status, r.Error, r.Rows, r.Billed)
+	if err != nil {
+		return err
+	}
+	_, err = s.Pool.Exec(ctx, `DELETE FROM sync_runs s WHERE started_at < now() - interval '90 days' AND (status = 'error'
+		OR EXISTS (SELECT 1 FROM sync_runs n WHERE n.connection_id = s.connection_id AND n.started_at > s.started_at AND n.status <> 'error'))`)
 	return err
 }
 
@@ -267,9 +273,14 @@ func (s *Store) SaveAnomalies(ctx context.Context, cloud, account string, as []c
 	return fresh, nil
 }
 
-// DailyServiceCosts returns service-level (non-tag) daily cost series for the account since from.
+// workload names what a cost_daily row pays for: its service, or the project and owner for
+// allocation rows, which have no service.
+const workload = `CASE WHEN usage_type='allocation' THEN coalesce(nullif(tags->>'project',''),'no project')
+	|| ' (' || coalesce(nullif(tags->>'owner',''),'no owner') || ')' ELSE service END`
+
+// DailyServiceCosts returns daily cost series per service or workload (no tag rows) for the account since from.
 func (s *Store) DailyServiceCosts(ctx context.Context, cloud, account string, from time.Time) (map[string]map[string]float64, error) {
-	rows, err := s.Pool.Query(ctx, `SELECT service, day::text, sum(cost)::float8 FROM cost_daily
+	rows, err := s.Pool.Query(ctx, `SELECT `+workload+`, day::text, sum(cost)::float8 FROM cost_daily
 		WHERE cloud=$1 AND account_id=$2 AND day>=$3 AND usage_type NOT LIKE 'tag:%'
 		GROUP BY 1,2`, cloud, account, from)
 	if err != nil {

@@ -1,0 +1,332 @@
+{
+  "uid": "finops-showback",
+  "title": "FinOps - Showback",
+  "tags": [
+    "finops"
+  ],
+  "timezone": "utc",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "time": {
+    "from": "now-30d",
+    "to": "now"
+  },
+  "refresh": "",
+  "templating": {
+    "list": [
+      {
+        "name": "group_by",
+        "label": "group by",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "finops-pg"
+        },
+        "definition": "SELECT DISTINCT substr(usage_type, 5) AS k FROM cost_daily WHERE usage_type LIKE 'tag:%' UNION SELECT k FROM (VALUES ('owner'), ('project')) v(k) WHERE EXISTS (SELECT 1 FROM cost_daily WHERE usage_type = 'allocation') AND NOT EXISTS (SELECT 1 FROM cost_daily WHERE lower(usage_type) = 'tag:' || k) ORDER BY 1",
+        "query": "SELECT DISTINCT substr(usage_type, 5) AS k FROM cost_daily WHERE usage_type LIKE 'tag:%' UNION SELECT k FROM (VALUES ('owner'), ('project')) v(k) WHERE EXISTS (SELECT 1 FROM cost_daily WHERE usage_type = 'allocation') AND NOT EXISTS (SELECT 1 FROM cost_daily WHERE lower(usage_type) = 'tag:' || k) ORDER BY 1",
+        "refresh": 2,
+        "sort": 1,
+        "multi": false,
+        "includeAll": false
+      },
+      {
+        "name": "cloud",
+        "label": "cloud",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "finops-pg"
+        },
+        "definition": "SELECT DISTINCT cloud FROM accounts ORDER BY 1",
+        "query": "SELECT DISTINCT cloud FROM accounts ORDER BY 1",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "account",
+        "label": "account",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "finops-pg"
+        },
+        "definition": "SELECT name || ' (' || account_id || ')' AS __text, account_id AS __value FROM accounts WHERE cloud = ANY(ARRAY[${cloud:singlequote}]::text[]) ORDER BY 1",
+        "query": "SELECT name || ' (' || account_id || ')' AS __text, account_id AS __value FROM accounts WHERE cloud = ANY(ARRAY[${cloud:singlequote}]::text[]) ORDER BY 1",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "granularity",
+        "label": "granularity",
+        "type": "custom",
+        "query": "day,week,month",
+        "multi": false,
+        "includeAll": false,
+        "options": [
+          {
+            "text": "day",
+            "value": "day",
+            "selected": true
+          },
+          {
+            "text": "week",
+            "value": "week",
+            "selected": false
+          },
+          {
+            "text": "month",
+            "value": "month",
+            "selected": false
+          }
+        ],
+        "current": {
+          "text": "day",
+          "value": "day",
+          "selected": true
+        }
+      }
+    ]
+  },
+  "links": [
+    {
+      "title": "All clouds",
+      "type": "link",
+      "url": "/d/finops-all"
+    },
+    {
+      "title": "Savings",
+      "type": "link",
+      "url": "/d/finops-savings"
+    },
+    {
+      "title": "Showback",
+      "type": "link",
+      "url": "/d/finops-showback"
+    }
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Cost by $group_by",
+      "description": "Complete days only. Costs without the tag are shown as (untagged), so the rows add up to the bill. For a CSV: panel menu > Inspect > Data.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "finops-pg"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 18,
+        "h": 10
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "finops-pg"
+          },
+          "editorMode": "code",
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT date_trunc('$granularity', day)::timestamp AS time, CASE WHEN value = '' THEN '(untagged)' ELSE value END AS metric, sum(cost) AS cost FROM showback('$group_by', $__timeFrom()::date, least($__timeTo()::date + 1, now()::date)) WHERE cloud = ANY(ARRAY[${cloud:singlequote}]::text[]) AND account_id = ANY(ARRAY[${account:singlequote}]::text[]) GROUP BY 1, 2 ORDER BY 1",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 80,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            },
+            "lineWidth": 1
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "sum"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Untagged this month",
+      "description": "Share of this month's cost that has no $group_by. Mixes currencies if you have more than one.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "finops-pg"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 10
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "finops-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT round(coalesce(sum(cost) FILTER (WHERE value = ''), 0) / nullif(sum(cost), 0) * 100, 1) AS untagged FROM showback('$group_by', date_trunc('month', now())::date, now()::date) WHERE cloud = ANY(ARRAY[${cloud:singlequote}]::text[]) AND account_id = ANY(ARRAY[${account:singlequote}]::text[])",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 10
+              },
+              {
+                "color": "red",
+                "value": 30
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
+      "id": 3,
+      "type": "table",
+      "title": "This month by $group_by",
+      "description": "Complete days only. Costs without the tag are shown as (untagged), so the rows add up to the bill. For a CSV: panel menu > Inspect > Data. Compares with the same days of last month.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "finops-pg"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 10,
+        "w": 12,
+        "h": 14
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "finops-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT \"group\", \"this month\", \"same days last month\", \"this month\" - \"same days last month\" AS change, CASE WHEN \"same days last month\" > 0 THEN round((\"this month\" / \"same days last month\" - 1) * 100, 1) END AS \"change %\", round(\"this month\" / nullif(sum(\"this month\") OVER (PARTITION BY currency), 0) * 100, 1) AS \"share %\", currency FROM (SELECT CASE WHEN value = '' THEN '(untagged)' ELSE value END AS \"group\", currency, round(coalesce(sum(cost) FILTER (WHERE day >= date_trunc('month', now())::date), 0), 2) AS \"this month\", round(coalesce(sum(cost) FILTER (WHERE day < least((date_trunc('month', now()) - interval '1 month')::date + (now()::date - date_trunc('month', now())::date), date_trunc('month', now())::date)), 0), 2) AS \"same days last month\" FROM showback('$group_by', (date_trunc('month', now()) - interval '1 month')::date, now()::date) WHERE cloud = ANY(ARRAY[${cloud:singlequote}]::text[]) AND account_id = ANY(ARRAY[${account:singlequote}]::text[]) GROUP BY 1, 2) s WHERE \"this month\" <> 0 OR \"same days last month\" <> 0 ORDER BY 2 DESC",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "minWidth": 80
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "same days last month"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 170
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
+      "id": 4,
+      "type": "table",
+      "title": "This month by $group_by and account",
+      "description": "Complete days only. Costs without the tag are shown as (untagged), so the rows add up to the bill. For a CSV: panel menu > Inspect > Data.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "finops-pg"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 10,
+        "w": 12,
+        "h": 14
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "finops-pg"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT CASE WHEN value = '' THEN '(untagged)' ELSE value END AS \"group\", coalesce((SELECT a.name FROM accounts a WHERE a.cloud = s.cloud AND a.account_id = s.account_id AND a.name <> ''), account_id) AS account, cloud, round(sum(cost), 2) AS cost, currency FROM showback('$group_by', date_trunc('month', now())::date, now()::date) s WHERE cloud = ANY(ARRAY[${cloud:singlequote}]::text[]) AND account_id = ANY(ARRAY[${account:singlequote}]::text[]) GROUP BY 1, 2, 3, 5 HAVING round(sum(cost), 2) <> 0 ORDER BY 4 DESC",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "minWidth": 80
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      }
+    }
+  ]
+}

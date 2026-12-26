@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -90,7 +91,19 @@ type Config struct {
 	CostMetric          string             `toml:"cost_metric" yaml:"cost_metric" json:"cost_metric"`                                  // amortized (default) | actual
 	AI                  AIConfig           `toml:"ai" yaml:"ai" json:"ai"`
 	Notify              []NotifyConfig     `toml:"notify" yaml:"notify" json:"notify"`
+	SlackBot            SlackBotConfig     `toml:"slack_bot" yaml:"slack_bot" json:"slack_bot"`
+	AnomalyMinImpact    float64            `toml:"anomaly_min_impact" yaml:"anomaly_min_impact" json:"anomaly_min_impact"` // smallest daily increase reported by app-side detection; default 100
 }
+
+// SlackBotConfig turns on the daily report and, with an app token, answers over Socket Mode.
+type SlackBotConfig struct {
+	BotToken       string `toml:"bot_token" yaml:"bot_token" json:"bot_token"`                   // env:VAR or file:/path
+	AppToken       string `toml:"app_token" yaml:"app_token" json:"app_token"`                   // env:VAR or file:/path; empty = report only
+	Channel        string `toml:"channel" yaml:"channel" json:"channel"`                         // channel ID
+	ReportSchedule string `toml:"report_schedule" yaml:"report_schedule" json:"report_schedule"` // cron, default 0 8 * * *
+}
+
+var channelID = regexp.MustCompile(`^[CG][A-Z0-9]{6,}$`)
 
 // LoadConfig loads configuration from a file (TOML, YAML, or JSON).
 func LoadConfig(path string) (*Config, error) {
@@ -148,6 +161,9 @@ func (c *Config) ApplyDefaults() {
 	if c.CostMetric == "" {
 		c.CostMetric = "amortized"
 	}
+	if c.SlackBot.ReportSchedule == "" {
+		c.SlackBot.ReportSchedule = "0 8 * * *"
+	}
 	if c.SyncSchedule == "" {
 		c.SyncSchedule = "0 */6 * * *"
 	}
@@ -192,6 +208,17 @@ func (c *Config) Validate() error {
 		if d, err := time.ParseDuration(c.StaleAfter); err != nil || d < 10*time.Minute {
 			return fmt.Errorf("invalid stale_after %q (a Go duration of at least 10m)", c.StaleAfter)
 		}
+	}
+	if b := c.SlackBot; b.BotToken != "" || b.AppToken != "" || b.Channel != "" {
+		if b.BotToken == "" {
+			return fmt.Errorf("slack_bot.bot_token is required")
+		}
+		if !channelID.MatchString(b.Channel) {
+			return fmt.Errorf("slack_bot.channel must be a channel ID such as C0123456789, not a name")
+		}
+	}
+	if c.AnomalyMinImpact < 0 {
+		return fmt.Errorf("anomaly_min_impact must not be negative")
 	}
 	if c.CostMetric != "" && c.CostMetric != "amortized" && c.CostMetric != "actual" {
 		return fmt.Errorf("invalid cost_metric %q (use amortized or actual)", c.CostMetric)

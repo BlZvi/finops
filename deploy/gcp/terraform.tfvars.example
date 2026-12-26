@@ -19,4 +19,9 @@ viewers    = ["group:finops@example.com"]
 # }
 # tag_keys = { owner = "owner", project = "project", ttl = "ttl" }
 # cloud_tag_keys = { aws = { owner = "Owner", project = "Project", ttl = "TTL" } }
+# slack = {
+#   channel          = "C0123456789"
+#   bot_token_secret = { id = "finops-slack-bot-token", version = 1 }
+#   app_token_secret = { id = "finops-slack-app-token", version = 1 }
+# }
 # master_key_secret = { id = "finops-master-key", version = 1 }
