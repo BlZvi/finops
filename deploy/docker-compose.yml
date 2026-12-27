@@ -40,6 +40,7 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       SLACK_BOT_TOKEN: ${SLACK_BOT_TOKEN:-}
+      SLACK_APP_TOKEN: ${SLACK_APP_TOKEN:-}
     # /healthz is on :8080. Bound to localhost; put a reverse proxy or firewall rule in front if
     # a monitor outside the VM needs it.
     ports:

@@ -33,7 +33,7 @@ type Options struct {
 	Days         int       // window length; default Backfill
 	Backfill     int       // default 3
 	Thresholds   []float64 // budget percent thresholds, default 80,100
-	MinImpact    float64   // GCP/app-managed anomaly min impact (default 100)
+	MinImpact    float64   // smallest daily increase that app-side detection reports (default 100)
 	Notifier     *notify.Notifier
 }
 
@@ -264,7 +264,7 @@ func syncAccount(ctx context.Context, st *store.Store, spec connect.Spec, a core
 	}
 	defer unlock()
 	// Allocation connections refresh a full snapshot of completed UTC days.
-	// No independent tag, anomaly or monthly budget calls in this mode.
+	// No independent tag, anomaly or monthly budget calls in this mode; anomalies come from the stored rows.
 	if spec.Params["billing_mode"] == core.AllocationUsage {
 		last, err := st.SlowSyncedAt(ctx, cloud, a.ID)
 		if err != nil {
@@ -283,7 +283,14 @@ func syncAccount(ctx context.Context, st *store.Store, spec connect.Spec, a core
 		if err := st.TouchAccount(ctx, cloud, a.ID); err != nil {
 			return 0, nil, err
 		}
-		return len(rows), nil, st.TouchSlow(ctx, cloud, a.ID)
+		found, err := detect(ctx, st, cloud, a.ID, today, opts.MinImpact)
+		if err == nil {
+			err = saveAnomalies(ctx, st, cloud, a.ID, found, opts)
+		}
+		if err != nil {
+			notes = append(notes, fmt.Sprintf("%s anomalies: %v", a.ID, err))
+		}
+		return len(rows), notes, st.TouchSlow(ctx, cloud, a.ID)
 	}
 	cc, ok := prov.(core.CostCollector)
 	if !ok {
@@ -331,19 +338,16 @@ func syncAccount(ctx context.Context, st *store.Store, spec connect.Spec, a core
 		}
 	}
 
-	// Anomalies: provider-native where available, plus app-side detection for GCP.
+	// Anomalies: provider-native where available, otherwise detected from the stored costs.
 	var anomalies []core.Anomaly
-	if al, ok := prov.(core.AnomalyLister); ok && slow {
-		if as, err := al.GetAnomalies(ctx, a.ID, today.AddDate(0, 0, -30), today); err != nil {
-			notes = append(notes, fmt.Sprintf("%s anomalies: %v", a.ID, err))
-		} else {
-			anomalies = append(anomalies, as...)
-		}
+	err = nil
+	if al, ok := prov.(core.AnomalyLister); !ok {
+		anomalies, err = detect(ctx, st, cloud, a.ID, today, opts.MinImpact)
+	} else if slow {
+		anomalies, err = al.GetAnomalies(ctx, a.ID, today.AddDate(0, 0, -30), today)
 	}
-	if a.Cloud == core.CloudGCP {
-		if series, err := st.DailyServiceCosts(ctx, cloud, a.ID, today.AddDate(0, 0, -15)); err == nil {
-			anomalies = append(anomalies, DetectAnomalies(cloud, a.ID, series, today, opts.MinImpact)...)
-		}
+	if err != nil {
+		notes = append(notes, fmt.Sprintf("%s anomalies: %v", a.ID, err))
 	}
 	if slow {
 		if err := syncSavings(ctx, st, spec, a, prov); err != nil {
@@ -351,19 +355,36 @@ func syncAccount(ctx context.Context, st *store.Store, spec connect.Spec, a core
 		}
 		_ = st.TouchSlow(ctx, cloud, a.ID)
 	}
-	if len(anomalies) > 0 {
-		fresh, err := st.SaveAnomalies(ctx, cloud, a.ID, anomalies)
-		if err != nil {
-			notes = append(notes, fmt.Sprintf("%s anomalies store: %v", a.ID, err))
-		}
-		for _, an := range fresh {
-			opts.Notifier.Send(ctx, notify.Event{Type: notify.AnomalyDetected, Severity: "warning", Cloud: cloud, AccountID: a.ID,
-				Title: fmt.Sprintf("Cost anomaly: %s", an.Service),
-				Text:  fmt.Sprintf("Impact %.2f (%s)", an.Impact, an.Source),
-				Data:  map[string]any{"id": an.ID, "impact": an.Impact}})
-		}
+	if err := saveAnomalies(ctx, st, cloud, a.ID, anomalies, opts); err != nil {
+		notes = append(notes, fmt.Sprintf("%s anomalies store: %v", a.ID, err))
 	}
 	return len(rows), notes, nil
+}
+
+// detect looks for spikes in the stored costs of the last two complete days. The day before
+// yesterday is checked again because providers report part of a day's cost late.
+func detect(ctx context.Context, st *store.Store, cloud, id string, today time.Time, minImpact float64) ([]core.Anomaly, error) {
+	series, err := st.DailyServiceCosts(ctx, cloud, id, today.AddDate(0, 0, -16))
+	if err != nil {
+		return nil, err
+	}
+	return append(DetectAnomalies(cloud, id, series, today, minImpact),
+		DetectAnomalies(cloud, id, series, today.AddDate(0, 0, -1), minImpact)...), nil
+}
+
+// saveAnomalies stores anomalies and announces the ones not seen before.
+func saveAnomalies(ctx context.Context, st *store.Store, cloud, id string, as []core.Anomaly, opts Options) error {
+	fresh, err := st.SaveAnomalies(ctx, cloud, id, as)
+	if err != nil {
+		return err
+	}
+	for _, an := range fresh {
+		opts.Notifier.Send(ctx, notify.Event{Type: notify.AnomalyDetected, Severity: "warning", Cloud: cloud, AccountID: id,
+			Title: fmt.Sprintf("Cost anomaly: %s", an.Service),
+			Text:  fmt.Sprintf("Impact %.2f (%s)", an.Impact, an.Source),
+			Data:  map[string]any{"id": an.ID, "impact": an.Impact}})
+	}
+	return nil
 }
 
 // accountBudgets asks the provider for budgets. A provider that would have to query the spend
@@ -432,7 +453,7 @@ func checkBudgets(ctx context.Context, st *store.Store, cloud, acct string, bs [
 	return nil
 }
 
-// DetectAnomalies flags services whose latest daily cost exceeds mean+3σ of the preceding
+// DetectAnomalies flags services (or workloads) whose latest daily cost exceeds mean+3σ of the preceding
 // 14 days and at least minImpact above the mean. series: service -> yyyy-mm-dd -> cost.
 func DetectAnomalies(cloud, account string, series map[string]map[string]float64, today time.Time, minImpact float64) []core.Anomaly {
 	var out []core.Anomaly

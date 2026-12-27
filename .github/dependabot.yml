@@ -1,40 +1,28 @@
 # Dependabot configuration file
-# https://docs.github.com/en/code-security/dependabot/dependabot-version-updates
+# https://docs.github.com/en/code-security/dependabot/working-with-dependabot/configuring-multi-ecosystem-updates
 
 version: 2
+
+# One weekly pull request for everything.
+multi-ecosystem-groups:
+  dependencies:
+    schedule:
+      interval: "weekly"
+    labels:
+      - "dependencies"
+
 updates:
-  # Keep Go modules up-to-date
   - package-ecosystem: "gomod"
     directory: "/"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 10
-    commit-message:
-      prefix: "deps"
-    labels:
-      - "dependencies"
-      - "go"
+    patterns: ["*"]
+    multi-ecosystem-group: "dependencies"
 
-  # Keep GitHub Actions up-to-date
   - package-ecosystem: "github-actions"
     directory: "/"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-    commit-message:
-      prefix: "ci"
-    labels:
-      - "dependencies"
-      - "github-actions"
+    patterns: ["*"]
+    multi-ecosystem-group: "dependencies"
 
-  # Keep Docker base images up-to-date
   - package-ecosystem: "docker"
     directory: "/"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 3
-    commit-message:
-      prefix: "docker"
-    labels:
-      - "dependencies"
-      - "docker"
+    patterns: ["*"]
+    multi-ecosystem-group: "dependencies"

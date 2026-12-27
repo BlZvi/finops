@@ -119,7 +119,18 @@ resource "google_secret_manager_secret_iam_member" "master_key" {
   member    = local.member
 }
 
+resource "google_secret_manager_secret_iam_member" "slack" {
+  for_each  = local.live == 1 ? local.slack_secrets : {}
+  secret_id = each.value.id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = local.member
+}
+
 locals {
+  slack_secrets = var.slack == null ? {} : {
+    SLACK_BOT_TOKEN = var.slack.bot_token_secret
+    SLACK_APP_TOKEN = var.slack.app_token_secret
+  }
   params = { for cloud in ["gcp", "aws", "azure"] : cloud => merge(
     { billing_mode = "allocation" },
     { for k, v in lookup(var.cloud_tag_keys, cloud, var.tag_keys) : "${k}_key" => v }
@@ -143,12 +154,19 @@ locals {
 resource "google_secret_manager_secret_version" "connections" {
   count  = local.live
   secret = google_secret_manager_secret.settings["connections"].id
-  secret_data = jsonencode({
+  secret_data = jsonencode(merge({
     connections        = local.connections
     sync_schedule      = "0 */6 * * *"
     slow_sync_interval = "23h"
     stale_after        = "36h"
-  })
+    }, var.slack == null ? {} : {
+    slack_bot = {
+      channel         = var.slack.channel
+      report_schedule = var.slack.report_schedule
+      bot_token       = "env:SLACK_BOT_TOKEN"
+      app_token       = "env:SLACK_APP_TOKEN"
+    }
+  }))
   lifecycle {
     create_before_destroy = true
     precondition {
@@ -225,9 +243,21 @@ resource "google_cloud_run_v2_service" "dashboard" {
           }
         }
       }
+      dynamic "env" {
+        for_each = local.slack_secrets
+        content {
+          name = env.key
+          value_source {
+            secret_key_ref {
+              secret  = env.value.id
+              version = tostring(env.value.version)
+            }
+          }
+        }
+      }
     }
   }
-  depends_on = [google_secret_manager_secret_iam_member.access, google_secret_manager_secret_iam_member.master_key, google_project_iam_member.sql, google_project_iam_member.job, google_bigquery_table_iam_member.exports]
+  depends_on = [google_secret_manager_secret_iam_member.access, google_secret_manager_secret_iam_member.master_key, google_secret_manager_secret_iam_member.slack, google_project_iam_member.sql, google_project_iam_member.job, google_bigquery_table_iam_member.exports]
 }
 
 resource "google_cloud_run_v2_service_iam_member" "viewer" {

@@ -160,7 +160,19 @@ Substitute your service, project and region in the last command. Open [the authe
 
 ## Optional Slack bot
 
-Run `finops digest --worker billing` against the database to preview each owner and currency. Delivery is outbound only. This deployment does not install a Slack app, expose a command endpoint or send messages automatically.
+Set `slack` in the Terraform inputs to post a daily report and answer mentions in one channel. The bot uses Socket Mode, so the service needs no public endpoint for Slack. Follow steps 1 to 3 of [Slack bot](../../README.md#slack-bot), store both tokens in Secret Manager, and reference them:
+
+```hcl
+slack = {
+  channel          = "C0123456789"
+  bot_token_secret = { id = "finops-slack-bot-token", version = 1 }
+  app_token_secret = { id = "finops-slack-app-token", version = 1 }
+}
+```
+
+Preview it with `finops slack report` against the database. The older owner digest still works for a separate channel, and is only sent on request.
+
+Run `finops digest --worker billing` against the database to preview each owner and currency.
 
 For approved delivery, install a bot with [chat:write](https://docs.slack.dev/reference/methods/chat.postMessage/) and invite it to the destination. On a trusted administrative runner, supply `FINOPS_DATABASE_URL`, a stable `FINOPS_MASTER_KEY` from `finops key generate` and `SLACK_BOT_TOKEN` through a secret store. Keep that master key available to every process that loads encrypted channels. For Cloud Run, reference the same existing secret with `master_key_secret = { id = "finops-master-key", version = 1 }` before adding channels. The keyless billing readers work without a master key.
 

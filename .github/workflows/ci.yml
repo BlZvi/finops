@@ -58,7 +58,7 @@ jobs:
           SQL
 
       - name: Integration tests
-        run: go test -count=1 -tags integration ./internal/store/... ./internal/collector/...
+        run: go test -count=1 -tags integration ./internal/store/... ./internal/collector/... ./internal/slackbot/...
 
   docker:
     runs-on: ubuntu-latest
@@ -107,6 +107,19 @@ jobs:
         uses: golangci/golangci-lint-action@v10.0.0
         with:
           version: latest
+
+  # Not required for a release: a new advisory must not block shipping its fix.
+  vulnerabilities:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
   release:
     if: startsWith(github.ref, 'refs/tags/')

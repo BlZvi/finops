@@ -606,7 +606,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH latest AS (SELECT DISTINCT ON (cloud, account_id, name) * FROM budgets_snapshot WHERE captured_at > now() - interval '3 days' AND cloud = ANY(ARRAY[${cloud:singlequote}]::text[]) AND account_id = ANY(ARRAY[${account:singlequote}]::text[]) ORDER BY cloud, account_id, name, captured_at DESC), base AS (SELECT DISTINCT ON (b.cloud, b.account_id, b.name) b.cloud, b.account_id, b.name, b.actual, b.captured_at FROM budgets_snapshot b JOIN latest l USING (cloud, account_id, name) WHERE b.captured_at >= greatest(l.captured_at - interval '7 days', date_trunc('month', l.captured_at)) AND b.actual <= l.actual ORDER BY b.cloud, b.account_id, b.name, b.captured_at), r AS (SELECT l.*, CASE WHEN l.captured_at - base.captured_at >= interval '1 day' THEN (l.actual - base.actual)::float8 / (extract(epoch FROM l.captured_at - base.captured_at)::float8 / 86400) END AS rate FROM latest l LEFT JOIN base USING (cloud, account_id, name)), o AS (SELECT r.*, CASE WHEN actual < limit_amount AND rate > 0 AND (limit_amount - actual)::float8 / rate < 3650 THEN (captured_at + (limit_amount - actual)::float8 / rate * interval '1 day')::date END AS out_on FROM r) SELECT name AS budget, CASE WHEN coalesce(limit_amount, 0) <= 0 THEN 'no limit' WHEN actual >= limit_amount THEN 'exceeded' WHEN rate IS NULL THEN 'not enough data' WHEN out_on < (date_trunc('month', now()) + interval '1 month')::date THEN 'this month' ELSE 'later' END AS status, out_on AS \"runs out\", actual, limit_amount AS \"limit\", round(rate::numeric, 2) AS \"per day\", currency, account_id AS account, cloud FROM o ORDER BY (actual >= limit_amount) DESC, out_on NULLS LAST",
+          "rawSql": "SELECT name AS budget, status, out_on AS \"runs out\", actual, limit_amount AS \"limit\", per_day AS \"per day\", currency, account_id AS account, cloud FROM budget_burn WHERE cloud = ANY(ARRAY[${cloud:singlequote}]::text[]) AND account_id = ANY(ARRAY[${account:singlequote}]::text[]) ORDER BY (status = 'exceeded') DESC, out_on NULLS LAST",
           "refId": "A"
         }
       ],
@@ -928,6 +928,11 @@
       "title": "Savings",
       "type": "link",
       "url": "/d/finops-savings"
+    },
+    {
+      "title": "Showback",
+      "type": "link",
+      "url": "/d/finops-showback"
     }
   ]
 }

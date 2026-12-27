@@ -74,7 +74,7 @@ func sigContext() (context.Context, context.CancelFunc) {
 func openStore(ctx context.Context) (*store.Store, error) { return store.Open(ctx) }
 
 func platformCommands() []*cobra.Command {
-	return []*cobra.Command{dbCmd(), keyCmd(), connectionsCmd(), syncCmd(), serveCmd(), dashboardCmd(), digestCmd(), estimateCmd(), inventoryCmd(), lifecycleCmd(), savingsCmd(), rulesCmd(), notifyCmd(), aiCmd(), iamCmd()}
+	return []*cobra.Command{dbCmd(), keyCmd(), connectionsCmd(), syncCmd(), serveCmd(), dashboardCmd(), digestCmd(), estimateCmd(), inventoryCmd(), lifecycleCmd(), savingsCmd(), rulesCmd(), notifyCmd(), slackCmd(), aiCmd(), iamCmd()}
 }
 
 func dbCmd() *cobra.Command {
@@ -328,7 +328,7 @@ func testConnection(ctx context.Context, st *store.Store, c store.Connection) er
 
 func collectorOptions(cfg *config.Config, n *notify.Notifier) collector.Options {
 	d, _ := time.ParseDuration(cfg.SlowSyncInterval) // validated in loadPlatformConfig
-	return collector.Options{Notifier: n, SlowInterval: d}
+	return collector.Options{Notifier: n, SlowInterval: d, MinImpact: cfg.AnomalyMinImpact}
 }
 
 func loadNotifier(ctx context.Context, st *store.Store) *notify.Notifier {
@@ -456,6 +456,28 @@ func serveCmd() *cobra.Command {
 		if worker == "" {
 			if err := eng.ScheduleReports(ctx, cr); err != nil {
 				return err
+			}
+		}
+		if cfg.SlackBot.Channel != "" {
+			bot, err := newSlackBot(cfg, st)
+			if err != nil {
+				return err
+			}
+			if _, err := cr.AddFunc(cfg.SlackBot.ReportSchedule, func() {
+				rc, stop := context.WithTimeout(ctx, 2*time.Minute)
+				defer stop()
+				if err := bot.SendScheduled(rc, st); err != nil {
+					log.Printf("slack: daily report: %v", err)
+				}
+			}); err != nil {
+				return fmt.Errorf("slack_bot.report_schedule %q: %w", cfg.SlackBot.ReportSchedule, err)
+			}
+			if cfg.SlackBot.AppToken != "" {
+				go func() {
+					if err := bot.Listen(ctx); err != nil && ctx.Err() == nil {
+						log.Printf("slack: stopped answering: %v", err)
+					}
+				}()
 			}
 		}
 		cr.Start()

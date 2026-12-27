@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -68,7 +69,7 @@ func (p *Provider) queryDaily(ctx context.Context, projects []string, from, to t
 			"SUM(cost)+SUM(IFNULL((SELECT SUM(c.amount) FROM UNNEST(credits) c),0)) cost, currency " +
 			"FROM `" + p.billingTable + "` WHERE project.id IN UNNEST(@projects) AND DATE(usage_start_time) BETWEEN @from AND @to" + filter +
 			" GROUP BY 1,2,3,4,5,6,8",
-		Parameters: append(append(windowParams(projects, from, to), bigquery.QueryParameter{Name: "keys", Value: core.CostTagKeys}), params...),
+		Parameters: append(append(windowParams(projects, from, to), bigquery.QueryParameter{Name: "keys", Value: labelKeys(core.CostTagKeys)}), params...),
 	})
 	if err != nil {
 		return nil, err
@@ -91,10 +92,31 @@ func (p *Provider) queryDaily(ctx context.Context, projects []string, from, to t
 			return nil, fmt.Errorf("bigquery labels: %w", err)
 		}
 		for _, l := range labels {
+			l.Key = tagKey(core.CostTagKeys, l.Key)
 			out[r.Project] = append(out[r.Project], core.CostRow{Day: day, Service: r.Service, UsageType: "tag:" + l.Key,
 				Tags: map[string]string{l.Key: l.Value}, Cost: r.Cost, Currency: r.Currency})
 		}
 	}
+}
+
+// labelKeys adds the lowercase form of each configured key: GCP labels are always lowercase, so
+// "Team" could never match otherwise.
+func labelKeys(keys []string) []string {
+	out := slices.Clone(keys)
+	for _, k := range keys {
+		if l := strings.ToLower(k); !slices.Contains(out, l) {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// tagKey returns the configured spelling of a label key, so one team adds up across clouds.
+func tagKey(keys []string, label string) string {
+	if i := slices.IndexFunc(keys, func(k string) bool { return strings.ToLower(k) == label }); i >= 0 && !slices.Contains(keys, label) {
+		return keys[i]
+	}
+	return label
 }
 
 // withoutTags drops tag breakdown rows to avoid double counting.

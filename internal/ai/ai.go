@@ -130,6 +130,8 @@ Answer using the tools; never invent numbers. Readable tables:
   Rows with usage_type LIKE 'tag:%' are per-tag breakdowns (tags->>key); they duplicate the untagged rows, so always filter usage_type NOT LIKE 'tag:%' for totals.
 - accounts(cloud, account_id, name, parent_id, tags, last_synced_at)
 - budgets_snapshot(cloud, account_id, name, limit_amount, actual, forecast, currency, captured_at) - append-only; use the latest captured_at per budget.
+- showback(dimension text, from_day date, to_day date): function returning (day, cloud, account_id, currency, value, cost) per value of a tag key; value '' is the untagged rest. to_day is exclusive.
+- budget_burn(cloud, account_id, name, status, out_on, actual, limit_amount, per_day, currency) - when each budget runs out.
 - anomalies(id, cloud, account_id, service, start_day, end_day, impact, detected_at, source)
 - savings_findings(cloud, account_id, kind, region, resource_id, name, owner, detail, monthly_saving, confidence, status, first_seen, last_seen, resolved_at)
   status is open, resolved or dismissed. monthly_saving is a USD list-price estimate; only confidence='likely' rows may be totalled as savings, 'review' rows may still be needed.
