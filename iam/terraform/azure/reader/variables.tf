@@ -18,8 +18,8 @@ variable "federated_issuer" {
   description = "OIDC issuer for a federated identity credential (secretless workload identity)."
 }
 variable "federated_subject" {
-  type        = string
-  default     = ""
+  type    = string
+  default = ""
 }
 variable "federated_audience" {
   type    = string

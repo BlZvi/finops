@@ -38,6 +38,11 @@ func TestManagedAllocations(t *testing.T) {
 	if err := st.ApplyAllocations(ctx, worker, []Connection{a, unmanaged}); err == nil {
 		t.Fatal("overwrote unrelated config")
 	}
+	reassigned := a
+	reassigned.Spec = []byte(`{"params":{"billing_mode":"allocation","project_id":"different-project"}}`)
+	if err := st.ApplyAllocations(ctx, worker, []Connection{reassigned}); err == nil {
+		t.Fatal("existing connection name was transferred to a different project")
+	}
 	if prev, err := st.GetConnection(ctx, b.Name); err != nil || !prev.Enabled {
 		t.Fatal("partial update", err)
 	}

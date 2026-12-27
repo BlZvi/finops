@@ -1,0 +1,11 @@
+{
+  "required": ["owner", "project", "ttl", "team", "environment"],
+  "maxTTLHours": 168,
+  "allowInherited": false,
+  "accounts": {
+    "prod-example": {
+      "required": ["owner", "project", "team", "environment", "cost_center"],
+      "allowInherited": true
+    }
+  }
+}

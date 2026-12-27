@@ -7,6 +7,7 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v5"
 	"github.com/BlZvi/finops-dashboard/internal/fleet"
+	"github.com/BlZvi/finops-dashboard/internal/prices"
 )
 
 func azureBase(account string, id, name, location *string, tags map[string]*string) (fleet.Resource, error) {
@@ -27,6 +28,9 @@ func azureBase(account string, id, name, location *string, tags map[string]*stri
 }
 
 func azureVM(account string, vm *armcompute.VirtualMachine) (fleet.Resource, error) {
+	if vm == nil {
+		return fleet.Resource{}, fmt.Errorf("missing Azure VM")
+	}
 	r, err := azureBase(account, vm.ID, vm.Name, vm.Location, vm.Tags)
 	if err != nil {
 		return r, err
@@ -41,6 +45,9 @@ func azureVM(account string, vm *armcompute.VirtualMachine) (fleet.Resource, err
 		}
 		if p.StorageProfile != nil && p.StorageProfile.OSDisk != nil && p.StorageProfile.OSDisk.OSType != nil {
 			r.Class += "/" + string(*p.StorageProfile.OSDisk.OSType)
+		}
+		if p.Host != nil || p.HostGroup != nil || p.LicenseType != nil && *p.LicenseType != "" && !strings.EqualFold(*p.LicenseType, "None") {
+			r.Class += "/special-host-or-license"
 		}
 		if p.TimeCreated != nil {
 			r.Created = *p.TimeCreated
@@ -64,7 +71,7 @@ func (p *Provider) Inventory(ctx context.Context) ([]fleet.Resource, error) {
 	if id == "" {
 		return nil, fmt.Errorf("an Azure subscription is required")
 	}
-	client, err := armcompute.NewVirtualMachinesClient(id, p.credential, nil)
+	client, err := armcompute.NewVirtualMachinesClient(id, p.credential, p.clientOpts)
 	if err != nil {
 		return nil, err
 	}
@@ -75,6 +82,9 @@ func (p *Provider) Inventory(ctx context.Context) ([]fleet.Resource, error) {
 		if err != nil {
 			return nil, err
 		}
+		if page.Value == nil {
+			return nil, fmt.Errorf("incomplete Azure VM list")
+		}
 		for _, vm := range page.Value {
 			r, err := azureVM(id, vm)
 			if err != nil {
@@ -83,7 +93,7 @@ func (p *Provider) Inventory(ctx context.Context) ([]fleet.Resource, error) {
 			out = append(out, r)
 		}
 	}
-	disks, err := armcompute.NewDisksClient(id, p.credential, nil)
+	disks, err := armcompute.NewDisksClient(id, p.credential, p.clientOpts)
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +103,13 @@ func (p *Provider) Inventory(ctx context.Context) ([]fleet.Resource, error) {
 		if err != nil {
 			return nil, err
 		}
+		if page.Value == nil {
+			return nil, fmt.Errorf("incomplete Azure disk list")
+		}
 		for _, d := range page.Value {
+			if d == nil {
+				return nil, fmt.Errorf("missing Azure disk")
+			}
 			r, err := azureBase(id, d.ID, d.Name, d.Location, d.Tags)
 			if err != nil {
 				return nil, err
@@ -107,11 +123,20 @@ func (p *Provider) Inventory(ctx context.Context) ([]fleet.Resource, error) {
 					r.GiB = float64(*prop.DiskSizeGB)
 					r.Class += fmt.Sprintf("/%d-GiB", *prop.DiskSizeGB)
 				}
+				if prop.Tier != nil && *prop.Tier != "" {
+					r.Class = prices.AzureDiskClass(r.Class, *prop.Tier)
+				}
+				if prop.BurstingEnabled != nil && *prop.BurstingEnabled {
+					r.Class += "/bursting"
+				}
 				if prop.TimeCreated != nil {
 					r.Created = *prop.TimeCreated
 				}
 				if prop.DiskState != nil {
 					r.State = strings.ToLower(string(*prop.DiskState))
+					if r.State == "unattached" && (d.ManagedBy != nil && *d.ManagedBy != "" || len(d.ManagedByExtended) > 0) {
+						r.State = "unknown"
+					}
 				}
 			}
 			out = append(out, r)

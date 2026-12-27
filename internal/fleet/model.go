@@ -42,14 +42,14 @@ type Resource struct {
 }
 
 type SKU struct {
-	Cloud    string   `json:"cloud"`
-	Location string   `json:"location"`
-	Kind     string   `json:"kind"`
-	Class    string   `json:"class"`
-	Hourly   *float64 `json:"hourlyUSD"`
-	PerGiB   float64  `json:"perGiBHourUSD"`
-	Discount float64  `json:"discountPct"`
-	Source   string   `json:"source"`
+	Cloud    string   `json:"cloud" toml:"cloud" yaml:"cloud"`
+	Location string   `json:"location" toml:"location" yaml:"location"`
+	Kind     string   `json:"kind" toml:"kind" yaml:"kind"`
+	Class    string   `json:"class" toml:"class" yaml:"class"`
+	Hourly   *float64 `json:"hourlyUSD" toml:"hourlyUSD" yaml:"hourlyUSD"`
+	PerGiB   float64  `json:"perGiBHourUSD" toml:"perGiBHourUSD" yaml:"perGiBHourUSD"`
+	Discount float64  `json:"discountPct" toml:"discountPct" yaml:"discountPct"`
+	Source   string   `json:"source" toml:"source" yaml:"source"`
 }
 
 func USD(n float64) *float64 { return &n }
@@ -107,6 +107,9 @@ var aliases = map[string][]string{
 	"ttl":         {"ttl", "uc_ttl", "time_to_live"},
 	"expires_at":  {"expires_at", "expiry", "expiration"},
 	"team":        {"team", "team_name", "owner_group"},
+	"run_id":      {"run_id", "build_id", "build_number", "ci_pipeline_id", "jenkins_build", "test_run"},
+	"pipeline":    {"pipeline", "job_name", "ci_project_path"},
+	"stack":       {"stack", "environment_id", "deployment_id"},
 	"environment": {"environment", "env", "stage"},
 	"managed_by":  {"managed_by", "managedby"},
 	"cost_center": {"cost_center", "costcenter"},
@@ -115,8 +118,13 @@ var aliases = map[string][]string{
 	"protected":   {"protected", "do_not_stop"},
 }
 
+// SupportedTag reports whether a policy key is a canonical inventory tag.
+func SupportedTag(key string) bool { _, ok := aliases[key]; return ok }
+
+var keyReplacer = strings.NewReplacer("-", "_", " ", "_")
+
 func canonical(s string) string {
-	return strings.NewReplacer("-", "_", " ", "_").Replace(strings.ToLower(strings.TrimSpace(s)))
+	return keyReplacer.Replace(strings.ToLower(strings.TrimSpace(s)))
 }
 
 func SelectTags(tags map[string]string) map[string]string {
@@ -125,8 +133,9 @@ func SelectTags(tags map[string]string) map[string]string {
 		if strings.TrimSpace(v) == "" {
 			continue
 		}
+		key := canonical(k)
 		for _, keys := range aliases {
-			if slices.Contains(keys, canonical(k)) {
+			if slices.Contains(keys, key) {
 				out[k] = strings.TrimSpace(v)
 				break
 			}
@@ -145,8 +154,10 @@ func Resolve(r Resource) Attribution {
 	a := Attribution{map[string]string{}, map[string]string{}, []string{}}
 	for i, tags := range []map[string]string{r.Tags, r.Defaults} {
 		keys := make([]string, 0, len(tags))
+		normalized := make(map[string]string, len(tags))
 		for key := range tags {
 			keys = append(keys, key)
+			normalized[key] = canonical(key)
 		}
 		slices.Sort(keys)
 		source := []string{"resource", "inherited"}[i]
@@ -157,7 +168,7 @@ func Resolve(r Resource) Attribution {
 			for _, variant := range variants {
 				for _, k := range keys {
 					val := strings.TrimSpace(tags[k])
-					if val == "" || canonical(k) != variant {
+					if val == "" || normalized[k] != variant {
 						continue
 					}
 					if a.Tags[name] != "" {
@@ -202,15 +213,16 @@ type Row struct {
 	Cluster  string    `json:"cluster,omitempty"`
 	Managed  bool      `json:"managed"`
 	Attribution
-	Status      string   `json:"status"`
-	Expires     string   `json:"expires,omitempty"`
-	Hourly      *float64 `json:"hourlyUSD"`
-	PriceSource string   `json:"priceSource"`
-	Run         *float64 `json:"runUSD"`
-	Planned     *float64 `json:"plannedUSD"`
-	Optimized   *float64 `json:"optimizedUSD"`
-	Finding     string   `json:"finding,omitempty"`
-	Blocked     []string `json:"blocked"`
+	Status        string   `json:"status"`
+	Expires       string   `json:"expires,omitempty"`
+	Hourly        *float64 `json:"hourlyUSD"`
+	PriceSource   string   `json:"priceSource"`
+	Run           *float64 `json:"runUSD"`
+	Planned       *float64 `json:"plannedUSD"`
+	Optimized     *float64 `json:"optimizedUSD"`
+	Finding       string   `json:"finding,omitempty"`
+	MonthlySaving *float64 `json:"possibleMonthlyUSD,omitempty"`
+	Blocked       []string `json:"blocked"`
 }
 
 type Coverage struct {
@@ -275,12 +287,20 @@ func model(r Resource, start time.Time, period allocation.Horizon) Row {
 		row.Expires = ""
 	}
 	switch {
-	case r.Kind == "Disk" && r.State == "unattached":
+	case (r.Kind == "Disk" || r.Kind == "IP") && r.State == "unattached":
 		row.Finding = "Unattached disk"
+		if r.Kind == "IP" {
+			row.Finding = "Unused static IPv4"
+		}
+		if r.Hourly != nil {
+			row.MonthlySaving = USD(730 * *r.Hourly)
+		}
 	case r.Cloud == "azure" && r.Kind == "VM" && r.State == "stopped":
 		row.Finding = "Stopped but allocated"
 	case row.Status == "expired" && r.Hourly != nil && *r.Hourly > 0:
 		row.Finding = "Past TTL"
+	case r.Cloud == "aws" && r.Kind == "Disk" && r.State == "attached" && strings.Split(r.Class, "/")[0] == "gp2" && !strings.Contains(r.Class, "/special-zone") && r.GiB > 0:
+		row.Finding, row.MonthlySaving = GP3Review(int(r.GiB), r.Location == "us-east-1")
 	}
 	row.Blocked = blockers(row)
 	// A child may refine its reporting tags, but may never opt out of a
@@ -314,7 +334,8 @@ func model(r Resource, start time.Time, period allocation.Horizon) Row {
 		// The optimization case is hypothetical. A detached disk may contain
 		// valuable data. It is never automatically deleted.
 		row.Optimized = USD(*row.Planned)
-		if row.Finding != "" && !row.Managed && parentAllows && len(a.Conflicts) == 0 && a.Tags["protected"] == "false" && slices.Contains([]string{"dev", "test", "sqa"}, a.Tags["environment"]) {
+		// Replacing an attached volume with gp3 does not eliminate its cost.
+		if row.Finding != "" && (r.Kind == "VM" || r.State == "unattached") && !row.Managed && parentAllows && len(a.Conflicts) == 0 && a.Tags["protected"] == "false" && slices.Contains([]string{"dev", "test", "sqa"}, a.Tags["environment"]) {
 			row.Optimized = USD(0)
 		}
 	}

@@ -7,6 +7,34 @@ import (
 	"time"
 )
 
+func TestInventorySavings(t *testing.T) {
+	s := Snapshot{AsOf: time.Now().UTC(), Source: "test", Resources: []Resource{
+		{ID: "ip", Account: "sub", Cloud: "azure", Kind: "IP", State: "unattached", Class: "public-ip"},
+		{ID: "disk", Account: "a", Cloud: "aws", Kind: "Disk", Class: "gp2/6000-iops", Location: "us-east-1", GiB: 2000, State: "attached", Hourly: USD(0.25), Tags: map[string]string{"env": "dev", "protected": "false"}},
+	}}
+	if err := s.Prepare([]SKU{{Cloud: "azure", Kind: "IP", Class: "public-ip", Source: "test", Hourly: USD(.01)}}); err != nil {
+		t.Fatal(err)
+	}
+	_, rows, err := s.Analyze("1mo", 0, nil)
+	byID := map[string]Row{}
+	for _, row := range rows {
+		byID[row.ID] = row
+	}
+	ip, disk := byID["ip"], byID["disk"]
+	if err != nil || ip.MonthlySaving == nil || *ip.MonthlySaving != 7.30 || disk.MonthlySaving == nil || *disk.MonthlySaving != 20 {
+		t.Fatal(rows, err)
+	}
+	if reason, saving := GP3Review(200, true); reason != "" || saving != nil {
+		t.Error("unprofitable gp3 move suggested")
+	}
+	if reason, saving := GP3Review(2000, false); reason == "" || saving != nil {
+		t.Error("US estimate applied outside region")
+	}
+	if *disk.Optimized != *disk.Run || *disk.Run <= 0 {
+		t.Error("migration would erase the cost of an attached disk")
+	}
+}
+
 func TestTagResolutionAndGuards(t *testing.T) {
 	now := time.Date(2026, 12, 24, 14, 0, 0, 0, time.UTC)
 	s := Demo(now)

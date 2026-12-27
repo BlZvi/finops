@@ -13,17 +13,17 @@ func Load(ctx context.Context, st *store.Store, worker string, now time.Time) (R
 	today := Midnight(now)
 	rows, err := st.Pool.Query(ctx, `
       WITH recent AS (
-        SELECT d.cloud,d.account_id,d.currency,d.tags,d.tags_hash,d.day,sum(d.cost)::float8 AS amount
+        SELECT d.cloud,d.account_id,d.currency,d.tags,d.tags_hash,d.day,d.service,sum(d.cost)::float8 AS amount
         FROM cost_daily d
         JOIN accounts a USING (cloud,account_id)
         JOIN connections c ON c.id=a.connection_id
         WHERE c.enabled AND c.mode='read' AND c.spec->'params'->>'billing_mode'='allocation'
           AND ($1='' OR c.worker=$1)
           AND d.usage_type='allocation' AND d.day >= $2 AND d.day < $3
-        GROUP BY d.cloud,d.account_id,d.currency,d.tags,d.tags_hash,d.day
+        GROUP BY d.cloud,d.account_id,d.currency,d.tags,d.tags_hash,d.day,d.service
       )
       SELECT r.cloud,r.account_id,r.currency,r.tags->>'owner',r.tags->>'project',r.tags->>'ttl',
-             r.day,r.amount,
+             r.day,r.amount,r.service,
              (SELECT min(d.day) FROM cost_daily d
               WHERE d.usage_type='allocation' AND d.cloud=r.cloud AND d.account_id=r.account_id
                 AND d.currency=r.currency AND d.tags_hash=r.tags_hash AND d.tags=r.tags)
@@ -35,7 +35,7 @@ func Load(ctx context.Context, st *store.Store, worker string, now time.Time) (R
 	var charges []Charge
 	for rows.Next() {
 		var c Charge
-		if err := rows.Scan(&c.Cloud, &c.Account, &c.Currency, &c.Owner, &c.Project, &c.TTL, &c.Day, &c.Cost, &c.First); err != nil {
+		if err := rows.Scan(&c.Cloud, &c.Account, &c.Currency, &c.Owner, &c.Project, &c.TTL, &c.Day, &c.Cost, &c.Service, &c.First); err != nil {
 			return Report{}, err
 		}
 		charges = append(charges, c)

@@ -5,6 +5,7 @@
 !config.example.toml
 !examples/
 !examples/allocation.toml
+!examples/pilot.toml
 !cmd/
 !cmd/**
 !config/

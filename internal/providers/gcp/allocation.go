@@ -43,7 +43,7 @@ func (p *Provider) CollectAllocations(ctx context.Context, account string, from,
 	if _, err := allocationQuery(p.billingTable, nil, "", from, to, k); err != nil {
 		return nil, err
 	}
-	key := windowKey("allocation", from, to) + fmt.Sprintf("|%q", k)
+	key := windowKey("allocation", from, to) + fmt.Sprintf("|%#v", k)
 	return p.export.shared(account, key, func(projects []string) (map[string][]core.CostRow, error) {
 		return p.queryAllocations(ctx, projects, from, to, k)
 	})

@@ -228,7 +228,7 @@ function table() {
     if (tab === 'issues') {
       if (l.owner && l.project && !['missing','invalid'].includes(l.status)) return false;
     } else if (tab !== 'all' && l.status !== tab) return false;
-    return [l.project, owner(l), l.account, l.cloud, l.ttl].some(s => s.toLowerCase().includes(q));
+    return [l.project, owner(l), l.account, l.cloud, l.ttl, ...Object.keys(l.services || {})].some(s => s.toLowerCase().includes(q));
   });
   matches.sort((a,b) => {
     const x = a[sort], y = b[sort];
@@ -286,7 +286,8 @@ function details(l) {
   modal(l.project || 'No project', [
     ['Owner',owner(l)], [names[l.cloud]+' account',l.account], ['TTL tag',l.ttl || 'Missing'],
     ['Expiry',l.expiry || '—'],['First billed',date(l.first,true)],['Last billed',date(l.last,true)],
-    ['Billed spend',money(l.actual)],['Remaining',money(l.remaining)],['After expiry',money(l.afterExpiry)]
+    ['Billed spend',money(l.actual)],['Remaining',money(l.remaining)],['After expiry',money(l.afterExpiry)],
+    ...Object.entries(l.services || {}).sort((a,b)=>b[1]-a[1]).map(([name,cost])=>['Billed · '+name,money(cost)])
   ],note,...(l.relative ? ['Duration starts on the first recorded billing day for this group.'] : []));
 }
 
@@ -297,7 +298,7 @@ $('explain').onclick = () => modal('How cost is estimated',[],
   'Billed after expiry includes only complete days starting at or after the TTL. The dashboard does not stop resources.');
 $('sources').onclick = () => modal('Billing sources',data.sources.map(s => [s.name, s.status + (s.updated ? ' · '+new Date(s.updated).toLocaleString() : '')]),'Last completed data refresh for each connection. Check sync logs for failures.');
 $('close').onclick = () => $('detail').close();
-$('refresh').onclick = () => location.hash==='#resources' ? showView() : load();
+$('refresh').onclick = () => ['#resources','#insights'].includes(location.hash) ? showView() : load();
 for (const id of ['currency','cloud','account','owner','project']) $(id).onchange = setScope;
 $('search').oninput = () => { page = 0; table(); };
 for (const b of document.querySelectorAll('[data-tab]')) {
@@ -327,28 +328,33 @@ $('next').onclick = () => { page++; table(); };
 new ResizeObserver(() => { if (!$('report').hidden) chart(); }).observe($('chart'));
 function showView() {
   const resources = location.hash === '#resources';
+  const insights = location.hash === '#insights';
+  cancelInsights();
+  $('insights').hidden = !insights;
   request?.abort();
   cancelFleet();
   $('fleet').hidden = true;
   $('refresh').disabled = false;
   trends = location.hash !== '#expiry';
-  $('history-controls').hidden = !trends || resources;
-  const title = resources ? 'Resource explorer' : trends ? 'Billing trends' : 'Cost to expiry';
+  $('history-controls').hidden = !trends || resources || insights;
+  const title = insights ? 'Cost insights' : resources ? 'Resource explorer' : trends ? 'Billing trends' : 'Cost to expiry';
   document.title = title + ' · FinOps';
   $('view-title').textContent = title;
   for (const a of document.querySelectorAll('nav a')) {
-    if (a.id === (resources ? 'resources-link' : trends ? 'trends-link' : 'expiry-link')) a.setAttribute('aria-current','page');
+    if (a.id === (insights ? 'insights-link' : resources ? 'resources-link' : trends ? 'trends-link' : 'expiry-link')) a.setAttribute('aria-current','page');
     else a.removeAttribute('aria-current');
   }
-  if (resources) {
+  if (resources || insights) {
     $('history').hidden = $('report').hidden = $('filters').hidden = $('sources').hidden = $('mode').hidden = true;
     $('date').textContent = '';
-    loadFleet();
+    if (insights) loadInsights();
+    else loadFleet();
   } else load(true);
 }
 window.addEventListener('hashchange',showView);
 initHistory();
 initFleet();
+initInsights();
 if (!location.hash && document.body.dataset.home === 'resources') {
   window.history.replaceState(null, '', '#resources');
 }

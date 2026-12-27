@@ -28,13 +28,14 @@ type Options struct {
 	// SlowInterval bounds how often the billed slow passes (tag breakdowns, provider anomaly lookups)
 	// run per account. Default 23h, so a daily
 	// slot is not missed by the minutes the previous pass took. ForceSlow runs them on every sync (manual `finops sync`).
-	SlowInterval time.Duration
-	ForceSlow    bool
-	Days         int       // window length; default Backfill
-	Backfill     int       // default 3
-	Thresholds   []float64 // budget percent thresholds, default 80,100
-	MinImpact    float64   // smallest daily increase that app-side detection reports (default 100)
-	Notifier     *notify.Notifier
+	SlowInterval       time.Duration
+	ForceSlow          bool
+	InitialBillingDays int       // one-time allocation history for a new managed account
+	Days               int       // window length; default Backfill
+	Backfill           int       // default 3
+	Thresholds         []float64 // budget percent thresholds, default 80,100
+	MinImpact          float64   // smallest daily increase that app-side detection reports (default 100)
+	Notifier           *notify.Notifier
 }
 
 func (o *Options) defaults() {
@@ -272,6 +273,11 @@ func syncAccount(ctx context.Context, st *store.Store, spec connect.Spec, a core
 		}
 		if !opts.ForceSlow && time.Since(last) < opts.SlowInterval {
 			return 0, nil, nil
+		}
+		if last.IsZero() && !opts.ForceSlow && opts.InitialBillingDays > 0 {
+			if initial := today.AddDate(0, 0, -opts.InitialBillingDays); initial.Before(from) {
+				from = initial
+			}
 		}
 		rows, err := CollectAllocations(ctx, prov, spec.Params, a.ID, from, today.AddDate(0, 0, -1))
 		if err != nil {

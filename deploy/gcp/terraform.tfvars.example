@@ -18,6 +18,19 @@ viewers    = ["group:finops@example.com"]
 #   }
 # }
 # tag_keys = { owner = "owner", project = "project", ttl = "ttl" }
+# The first scheduled refresh defaults to 7 days. A longer window can increase charges.
+# initial_billing_days = 30
+# max_scan_gb = 10 # per BigQuery job, choose a limit for the approved exports
+# Optional VM and disk inventory. Match the target reader settings in each cloud.
+# inventory = {
+#   gcp_projects        = ["project-a"]
+#   aws_regions         = { "123456789012" = ["us-east-1", "us-west-2"] }
+#   azure_subscriptions = ["00000000-0000-0000-0000-000000000001"]
+#   unused_ips          = true # GCP and Azure
+#   catalog_clouds      = [] # opt in with ["aws", "azure"] or supply inventory_rates
+# }
+# Optional. AWS can incur additional Cost Explorer charges.
+# allocation_services = ["aws", "azure"]
 # cloud_tag_keys = { aws = { owner = "Owner", project = "Project", ttl = "TTL" } }
 # slack = {
 #   channel          = "C0123456789"

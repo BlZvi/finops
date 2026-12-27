@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,6 +22,10 @@ import (
 type Bot struct {
 	Channel string // channel ID
 	Load    func(context.Context) (Data, error)
+	Route   Routing
+	Journal Journal
+	AIUsers []string
+	Ask     func(context.Context, string) (string, error)
 	api     *slack.Client
 	retry   time.Duration
 }
@@ -81,9 +86,37 @@ func (b *Bot) SendScheduled(ctx context.Context, st *store.Store) error {
 
 // Listen answers mentions over Socket Mode until ctx ends. The library reconnects by itself.
 func (b *Bot) Listen(ctx context.Context) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	client := socketmode.New(b.api)
 	done := make(chan error, 1)
 	go func() { done <- client.RunContext(ctx) }()
+	// Keep reading and acknowledging envelopes during slow model calls.
+	// Bound both the queue and concurrent work, without reordering mentions.
+	mentions := make(chan slackevents.EventsAPIEvent, 16)
+	actions := make(chan slack.InteractionCallback, 16)
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case e := <-mentions:
+				if m, ok := e.InnerEvent.Data.(*slackevents.AppMentionEvent); ok {
+					b.answer(ctx, e, m)
+				}
+			}
+		}
+	}()
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case c := <-actions:
+				b.interact(ctx, c)
+			}
+		}
+	}()
 	for {
 		select {
 		case err := <-done:
@@ -96,15 +129,24 @@ func (b *Bot) Listen(ctx context.Context) error {
 				if e, ok := ev.Data.(*slack.ConnectionErrorEvent); ok {
 					log.Printf("slack: connection failed, retrying: %v", e.ErrorObj)
 				}
-			case socketmode.EventTypeEventsAPI:
+			case socketmode.EventTypeEventsAPI, socketmode.EventTypeInteractive:
 				if ev.Request != nil {
 					if err := client.Ack(*ev.Request); err != nil { // Slack resends what is not acknowledged within 3 seconds
 						log.Printf("slack: acknowledge: %v", err)
 					}
 				}
-				if e, ok := ev.Data.(slackevents.EventsAPIEvent); ok {
-					if m, ok := e.InnerEvent.Data.(*slackevents.AppMentionEvent); ok {
-						b.answer(ctx, m)
+				switch e := ev.Data.(type) {
+				case slackevents.EventsAPIEvent:
+					select {
+					case mentions <- e:
+					default:
+						log.Print("slack: mention queue full")
+					}
+				case slack.InteractionCallback:
+					select {
+					case actions <- e:
+					default:
+						log.Print("slack: action queue full")
 					}
 				}
 			}
@@ -113,8 +155,25 @@ func (b *Bot) Listen(ctx context.Context) error {
 }
 
 var mention = regexp.MustCompile(`<@[^>]*>`)
+var question = regexp.MustCompile(`(?i)^(?:ask\s+.+|(?:why|how|which|what|when|where|who|did|does|is|are|can|show|compare|explain)\s+.+\?)$`)
 
-func (b *Bot) answer(ctx context.Context, m *slackevents.AppMentionEvent) {
+func (b *Bot) interact(ctx context.Context, c slack.InteractionCallback) {
+	if b.Route.Team == "" || c.Team.ID != b.Route.Team || !strings.HasPrefix(c.Channel.ID, "D") || c.User.ID == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	reply, err := b.decide(ctx, c, time.Now().UTC())
+	if err != nil {
+		log.Print("slack: could not verify or record an owner decision")
+		reply = "Unable to confirm your decision. Check with an operator."
+	}
+	if _, err := b.api.PostEphemeralContext(ctx, c.Channel.ID, c.User.ID, slack.MsgOptionText(reply, false)); err != nil {
+		log.Print("slack: could not send action receipt")
+	}
+}
+
+func (b *Bot) answer(ctx context.Context, e slackevents.EventsAPIEvent, m *slackevents.AppMentionEvent) {
 	if m.BotID != "" || m.User == "" || m.Edited != nil {
 		return
 	}
@@ -127,11 +186,33 @@ func (b *Bot) answer(ctx context.Context, m *slackevents.AppMentionEvent) {
 		}
 		return
 	}
+	text := strings.TrimSpace(mention.ReplaceAllString(m.Text, ""))
+	if b.Ask != nil && question.MatchString(text) {
+		reply := "AI questions are unavailable for this user or channel."
+		if b.Route.Team != "" && e.TeamID == b.Route.Team && !e.IsExtSharedChannel &&
+			(m.UserTeam == "" || m.UserTeam == b.Route.Team) && (m.SourceTeam == "" || m.SourceTeam == b.Route.Team) &&
+			slices.Contains(b.AIUsers, m.User) {
+			reply = "Please use a question of at most 1,000 characters."
+			if len([]rune(text)) <= 1000 {
+				got, err := b.Ask(ctx, text)
+				reply = "Unable to answer from the stored costs. Try the movers or report command."
+				if err == nil && strings.TrimSpace(got) != "" {
+					reply = got
+				} else {
+					log.Print("slack: AI question failed")
+				}
+			}
+		}
+		if _, err := b.api.PostEphemeralContext(ctx, b.Channel, m.User, message("", []Section{{"FinOps AI", reply}})...); err != nil {
+			log.Print("slack: could not send private AI reply")
+		}
+		return
+	}
 	reply := []Section{{"Error", "The cost data could not be read. See the server log."}}
 	if d, err := b.Load(ctx); err != nil {
 		log.Printf("slack: load: %v", err)
 	} else {
-		reply = Answer(d, mention.ReplaceAllString(m.Text, ""))
+		reply = Answer(d, text)
 	}
 	thread := m.ThreadTimeStamp
 	if thread == "" {

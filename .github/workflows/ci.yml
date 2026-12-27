@@ -3,8 +3,12 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ["v*.*.*"]
   pull_request:
     branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
   test:
@@ -58,20 +62,48 @@ jobs:
           SQL
 
       - name: Integration tests
-        run: go test -count=1 -tags integration ./internal/store/... ./internal/collector/... ./internal/slackbot/...
+        run: go test -p 1 -count=1 -tags integration ./internal/store/... ./internal/collector/... ./internal/slackbot/... ./internal/pilot/... ./cmd/finops/...
 
   docker:
+    needs: [test, integration, lint]
     runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.build.outputs.image }}
     steps:
       - uses: actions/checkout@v7
 
-      - name: Build image
-        run: docker build -t finops:ci .
+      - name: Build the deployable Linux image
+        id: build
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="git-${GITHUB_SHA:0:12}"
+          repository=finops-dashboard
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            if [[ ! "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)\.(0|[1-9][0-9]*))?$ ]]; then
+              echo "Expected vX.Y.Z or vX.Y.Z-rc.N, -alpha.N or -beta.N" >&2
+              exit 1
+            fi
+            version="${GITHUB_REF_NAME#v}"
+            repository="ghcr.io/${GITHUB_REPOSITORY,,}"
+          fi
+          image="$repository:$version"
+          docker build --platform linux/amd64 --provenance=false \
+            --build-arg "VERSION=$version" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$version" -t "$image" .
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "FINOPS_IMAGE=$image" >> "$GITHUB_ENV"
 
       - name: Image runs
         run: |
-          docker run --rm finops:ci version
-          docker run --rm finops:ci iam render --cloud aws --mode read | grep -q ce:GetCostAndUsage
+          docker run --rm --network none "$FINOPS_IMAGE" version
+          docker run --rm --network none "$FINOPS_IMAGE" iam render --cloud aws --mode read | grep -q ce:GetCostAndUsage
+          docker run --rm --network none -v "$PWD/examples:/examples:ro" "$FINOPS_IMAGE" pilot check -C /examples/pilot.toml
+
+      - name: Test the production dashboard with a disposable database and no cloud access
+        run: python3 scripts/test_production.py "$FINOPS_IMAGE"
 
       - name: Compose files are valid
         working-directory: deploy
@@ -93,6 +125,20 @@ jobs:
           docker compose -f docker-compose.yml -f docker-compose.oidc.yml config -q
           docker compose -f docker-compose.yml -f docker-compose.external-db.yml -f docker-compose.noauth.yml config -q
           docker compose --profile backup config -q
+
+      - name: Save the tested image and deployment files
+        if: github.event_name == 'push'
+        run: python3 scripts/package_deploy.py "$FINOPS_IMAGE"
+
+      - name: Retain the deployment kit
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: finops-deploy-${{ github.sha }}
+          path: output/release/finops-deploy-*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
 
   lint:
     runs-on: ubuntu-latest
@@ -121,26 +167,89 @@ jobs:
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
-  release:
-    if: startsWith(github.ref, 'refs/tags/')
+  binaries:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [test, integration, docker, lint]
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
 
-      - name: Run GoReleaser
-        uses: goreleaser/goreleaser-action@v7
+      - name: Build the standalone binaries without publishing
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7
         with:
-          version: latest
-          args: release --clean
+          version: v2.20.7
+          args: release --clean --skip=publish --parallelism 2 --timeout 30m
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+
+      - name: Check the six archives
+        working-directory: dist
+        run: |
+          test "$(find . -maxdepth 1 -type f \( -name '*.zip' -o -name '*.tar.gz' \) | wc -l)" -eq 6
+          sha256sum -c checksums.txt
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: finops-binaries-${{ github.sha }}
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/checksums.txt
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [docker, binaries]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: finops-deploy-${{ github.sha }}
+          path: kit
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: finops-binaries-${{ github.sha }}
+          path: binaries
+
+      - name: Publish the tested image and versioned release
+        shell: bash
+        env:
+          IMAGE: ${{ needs.docker.outputs.image }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$IMAGE" = "ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_REF_NAME#v}"
+          (cd kit && sha256sum -c *.sha256)
+          (cd binaries && sha256sum -c checksums.txt)
+          tar -xzf kit/finops-deploy-*.tar.gz finops-image.tar image-id.txt
+          docker image load -i finops-image.tar
+          test "$(docker image inspect --format '{{.Id}}' "$IMAGE")" = "$(cat image-id.txt)"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "This version already has a release. Use a new tag." >&2
+            exit 1
+          fi
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE" | tee push.log
+          digest=$(sed -nE 's/.*digest: (sha256:[0-9a-f]{64}).*/\1/p' push.log | tail -1)
+          test -n "$digest"
+          printf '%s@%s\n' "${IMAGE%:*}" "$digest" > image-digest.txt
+          printf 'Deployment image: %s\n\nDownload the Linux amd64 deployment kit and open docs/deployment.md.\n' "$(cat image-digest.txt)" > notes.md
+          options=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then options+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
+            --notes "$(cat notes.md)" --generate-notes "${options[@]}" \
+            kit/*.tar.gz kit/*.sha256 binaries/*.tar.gz binaries/*.zip binaries/checksums.txt image-digest.txt

@@ -2,6 +2,16 @@
 
 Track AWS, Azure and GCP spending by owner and project. Use a time-to-live (TTL) tag to estimate costs until a workload expires.
 
+**Deploy without compiling.** Use the [deployment kit](docs/deployment.md) for Cloud Run or a Linux amd64 VM with Docker Compose. It contains the tested image, configuration examples and Terraform modules. Review the [multi-account pilot checklist](docs/pilot.md) before enabling collection.
+
+| Delivery | What to use |
+| --- | --- |
+| A tested build of `main` | Download the `finops-deploy-<commit>` artifact from the [successful CI run](https://github.com/BlZvi/finops-dashboard/actions/workflows/ci.yml). Retention is 14 days. |
+| Versioned release | Use the [GitHub release](https://github.com/BlZvi/finops-dashboard/releases) kit or the GHCR reference in `image-digest.txt`. Six standalone CLI archives and checksums are included as release assets. |
+| Local development | Use Go or build from the Dockerfile. The existing Grafana Compose files are separate from [the production dashboard](deploy/docker-compose.production.yml). |
+
+Maintainers can review [how releases work](docs/releases.md). The first published version requires an approved tag on a commit containing the release workflow.
+
 ## Try it locally
 
 From the repository root, use [Go 1.27.5 or newer](go.mod) to start with sample data. No cloud login or database is needed.
@@ -10,17 +20,26 @@ From the repository root, use [Go 1.27.5 or newer](go.mod) to start with sample 
 go run ./cmd/finops dashboard --demo --addr 127.0.0.1:8097
 ```
 
-Open [the dashboard](http://127.0.0.1:8097). Press Ctrl+C to stop it before starting another example on the same port. Keep the local server on `127.0.0.1` because it has no login.
+Open [the dashboard](http://127.0.0.1:8097). Press Ctrl+C before starting another example on the same port. The local server has no login by default. Keep it on `127.0.0.1` or configure [personal logins](docs/insights.md#personal-logins).
 
 | Open | What to try |
 | --- | --- |
 | [Resources](http://127.0.0.1:8097/#resources) | Choose an account and owner. Switch between hour, day, week, month and year. Compare current rates with the TTL plan. Select a VM or disk to see its tags and pricing source. |
 | [Billing trends](http://127.0.0.1:8097/#trends) | Compare 7, 30 or 90 complete UTC days or 12 complete months. Filter by currency and group by service or owner. Missing days appear as gaps. |
 | [Cost to expiry](http://127.0.0.1:8097/#expiry) | Open a project to see the last seven complete days of charges, estimated remaining spend and charges after expiry. |
+| [Insights](http://127.0.0.1:8097/#insights) | Compare snapshots and bills. Find missing tags, review sizing and savings, group test runs, and check commitment coverage. |
 
 Tag a workload with `owner=platform`, `project=checkout` and `ttl=72h`. If a VM costs $0.20/hour and has 10 hours left, the next day's estimate is **$2.00 with TTL** or **$4.80 if left running**. The dashboard only previews actions. Reaching the TTL does not stop the VM.
 
 Inventory counts a relative TTL from creation. Billing counts it from the group's first recorded day. Use a date like `ttl=2027-03-01` when the start is unknown. A missing TTL keeps the full cost in fixed-range estimates.
+
+### What to enable next
+
+- [Cost insights](docs/insights.md) explains snapshot history, per-team tag scores, owner budgets, usage metrics and savings verification.
+- [Savings and prices](docs/savings-prices.md) covers unattached disks, public IPs, gp2 migration and `finops prices`.
+- [Service and commitment coverage](docs/billing-coverage.md) covers AWS and Azure. Additional AWS requests can cost money.
+- [Slack](docs/slack.md) covers private TTL reminders, owner approvals and opt-in AI questions. Preview messages locally with `go run ./cmd/finops slack reminders --demo`.
+- [CI](docs/ci.md) shows how to check a Terraform plan and estimate a Jenkins or SQA run from tags.
 
 ## Use your own data locally
 
@@ -50,7 +69,9 @@ finops dashboard --inventory tmp/inventory.json --addr 127.0.0.1:8097
 
 You need read access to EC2 instances and EBS volumes on AWS, project metadata and Compute Engine instances and disks on GCP, or VMs and managed disks on Azure. The snapshot contains resource names and tags. Keep it private. To refresh it, export to a **new filename** and restart the dashboard with that file.
 
-AWS and Azure need `--rates rates.json` on the inventory command for pricing. Replace the illustrative prices in the [example rate file](examples/inventory-rates.json) with your own. GCP includes selected `us-central1` rates. Unpriced resources stay visible and are excluded from totals.
+AWS and Azure need `--rates rates.json` on the inventory command for pricing. [Generate public list rates](docs/savings-prices.md) or replace the illustrative prices in the [example rate file](examples/inventory-rates.json) with your own. GCP includes selected `us-central1` rates. Unpriced resources stay visible and are excluded from totals.
+
+For a rolling history, replace `--out tmp/inventory.json` with `--history-dir tmp/history --interval 6h`. Add `--catalog-prices` to opt into automatic public price lookups. Run `finops dashboard --history-dir tmp/history --addr 127.0.0.1:8097` in a second terminal. Refresh the dashboard after a collection. Keep the same accounts and regions in each directory.
 
 ### View billing history
 
@@ -74,9 +95,11 @@ finops dashboard --worker billing --addr 127.0.0.1:8097
 
 Check **Sources** for each connection's last successful sync. Refreshing the page reads stored data. Repeat `finops sync --worker billing --days 60` to collect newer bills.
 
+To collect service names on AWS and Azure, add `--param allocation_services=true` to the corresponding connection command. For Cloud Run, set `allocation_services = ["aws", "azure"]` in the Terraform inputs. This option is off by default. Check the [request costs and limits](docs/billing-coverage.md) before enabling it.
+
 ## Deploy on Google Cloud Run
 
-The Terraform deployment runs the dashboard and a billing worker on Cloud Run. Cloud SQL stores the history. This setup collects bills only. The Resources tab needs a separate inventory snapshot.
+One Cloud Run service hosts the dashboard, API and billing worker. Cloud SQL stores daily bills and optional VM and disk snapshots. The default collects bills. Enable [scheduled inventory](docs/pilot.md#plan-the-pilot) for selected sources to populate Resources and Insights.
 
 Use a GCP host project with billing enabled, Terraform 1.11+, Docker and the Google Cloud CLI. The deployer needs permission to create the infrastructure and grant access. Cloud Run, Cloud SQL and collection can incur charges. See the [deployment guide](deploy/gcp/README.md#before-provisioning) for the full PowerShell commands.
 
@@ -109,12 +132,13 @@ Terraform grants the service account `roles/cloudsql.client` and `roles/secretma
 
 ### 3. Publish and start the dashboard
 
-Use the `image_repository` output for `REPOSITORY` and its hostname for `REGION-docker.pkg.dev`. Choose a new tag for each release.
+Load the [deployment kit](docs/deployment.md#load-and-check-the-kit) first. Use the `image_repository` Terraform output for `REPOSITORY` and its hostname for `REGION-docker.pkg.dev`. Once approved, mirror that image to Artifact Registry.
 
 ```sh
 gcloud auth configure-docker REGION-docker.pkg.dev
-docker build --platform linux/amd64 -t REPOSITORY:release-1 .
-docker push REPOSITORY:release-1
+IMAGE=$(cut -d= -f2 deploy/production.env)
+docker tag "$IMAGE" "REPOSITORY:${IMAGE##*:}"
+docker push "REPOSITORY:${IMAGE##*:}"
 ```
 
 Set `image` in `terraform.tfvars` to `REPOSITORY@sha256:...` using the digest printed by Docker. Keep it set on later deployments. Replace `SERVICE_NAME`, `HOST_PROJECT` and `REGION` with the values from step 1.
@@ -125,7 +149,7 @@ terraform -chdir=deploy/gcp apply
 gcloud run services proxy SERVICE_NAME --project HOST_PROJECT --region REGION --port 8098
 ```
 
-Open [the authenticated dashboard](http://127.0.0.1:8098) and check [service health](http://127.0.0.1:8098/healthz). Wait for **Sources** to show a successful sync for every account. The worker checks at startup and every six hours. Billing data normally refreshes about once a day.
+Open [the authenticated dashboard](http://127.0.0.1:8098) and [check every source](http://127.0.0.1:8098/readyz). Wait for HTTP 200 and compare the same days and currencies in the provider consoles. The worker checks at startup and every six hours. Billing data normally refreshes about once a day.
 
 ## Reference
 
@@ -425,7 +449,8 @@ finops sync --days 30
 | `finops connections add\|import\|list\|test\|rm` | manage cloud connections (read and write are separate) |
 | `finops sync [--connection N] [--days N]` | collect now (a manual sync also refreshes tags and anomalies) |
 | `finops serve [--worker NAME]` | scheduled sync, rule reconciliation, report exports, `/healthz` |
-| `finops serve --dashboard --worker billing --load-allocations -C config.toml` | load keyless billing readers, sync and serve the cost-to-expiry UI |
+| `finops pilot check -C examples/pilot.toml` | validate managed readers, schedules and inventory settings offline |
+| `finops serve --dashboard --worker billing --load-allocations -C config.toml` | load keyless billing readers, sync optional inventory and serve the dashboard and `/readyz` |
 | `finops dashboard [--demo \| --billing-csv daily.csv] [--inventory snapshot.json]` | local dashboard for billing history and inventory with no sync or migrations |
 | `finops inventory --demo --out snapshot.json` | export example resources or specify authorized cloud targets |
 | `finops lifecycle --inventory snapshot.json --id ID --action stop` | preview a single resource against the stop policy |
@@ -443,6 +468,8 @@ Azure secret/certificate/managed identity/workload identity/federation/CLI, GCP 
 impersonation/workload identity federation). Secrets in config files must be `env:VAR` or `file:/path`.
 
 ### Slack bot
+
+For owner messages and optional cost questions, follow the [Slack setup guide](docs/slack.md). The bot records approvals. Cloud operations still require a separate operator command.
 
 `finops serve` can post a daily report and answer questions in one channel. It uses Socket Mode, so
 it needs no public address.
@@ -502,10 +529,9 @@ Once per `slow_sync_interval` the sync audits every account of a standard read c
 it finds, with owner, age and an estimated monthly cost. See the "FinOps - Savings" dashboard or
 `finops savings list`.
 
-- **likely**: unattached EBS volumes and unassociated Elastic IPs. Only these count as savings.
-- **review**: NAT gateways (traffic is not checked), snapshots older than 90 days (the cost is an upper
-  bound), stopped RDS databases and stopped VMs. They may still be needed.
-- Azure and GCP contribute stopped VMs only. Prices are us-east-1 list prices without discounts.
+- **Likely savings** include unused disks and IP addresses with a known price.
+- **Review** includes gp2 to gp3 candidates, NAT gateways, old snapshots, stopped databases and VMs, and findings without prices.
+- Azure and GCP check unattached disks and unused static IPv4 addresses. See [pricing assumptions](docs/savings-prices.md) before acting.
 - A finding is resolved when a completed check no longer sees it. If a check fails, its findings stay
   open and the failure appears in the sync notes. `finops savings dismiss ID --reason "..."` hides a finding.
 - The audit covers all regions, or the connection's `regions` if set. It needs the reader role from

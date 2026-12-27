@@ -1,6 +1,8 @@
 # Cost to expiry on Cloud Run
 
-This setup runs one Go service with an embedded UI. A dedicated Google service account reads billing data across clouds. PostgreSQL stores the history, including the first billing day of each tag group. The browser and Slack digest only read stored charges.
+The deployment kit includes the image. Load it using [the deployment guide](../../docs/deployment.md) and start at [Before provisioning](#before-provisioning). The local source examples below are optional.
+
+This setup runs one Go service with an embedded UI. A dedicated Google service account reads billing data across clouds. PostgreSQL stores daily costs and optional inventory history. Start with the [pilot checklist](../../docs/pilot.md) for the inputs, access boundaries and acceptance checks.
 
 ## Try it locally
 
@@ -63,7 +65,7 @@ Expired workloads contribute zero to the TTL plan even if they are still running
 
 The inventory uses resource labels first and marks any fallback to project labels. It reads neither inherited Resource Manager tags nor billing rows. Use `--owner-key`, `--project-key` or `--ttl-key` to map alternative label names. Relative lifetimes start at creation of the resource or project bearing the label. The billing export path also checks the exported cloud tags between resource and project labels and anchors relative TTLs to the first billed day.
 
-The [rate card](../../internal/providers/gcp/estimate.go) uses public USD on-demand rates for selected Iowa [E2 and N2 VMs](https://cloud.google.com/products/compute/pricing/general-purpose) and [zonal disks](https://cloud.google.com/compute/disks-image-pricing). It prices running VMs and disk capacity, including unattached disks and provisioned Hyperdisk Balanced performance above baseline. Stopped VMs have zero compute cost. Unsupported machines, running Spot VMs, regional disks and other regions are flagged as unpriced. The estimate excludes commitments, discounts, free tiers, licenses, snapshots, network traffic, GKE management fees, taxes and other services. Use the billing export for actual spend.
+The [rate card](https://github.com/BlZvi/finops-dashboard/blob/main/internal/providers/gcp/estimate.go) uses public USD on-demand rates for selected Iowa [E2 and N2 VMs](https://cloud.google.com/products/compute/pricing/general-purpose) and [zonal disks](https://cloud.google.com/compute/disks-image-pricing). It prices running VMs and disk capacity, including unattached disks and provisioned Hyperdisk Balanced performance above baseline. Stopped VMs have zero compute cost. Unsupported machines, running Spot VMs, regional disks and other regions are flagged as unpriced. The estimate excludes commitments, discounts, free tiers, licenses, snapshots, network traffic, GKE management fees, taxes and other services. Use the billing export for actual spend.
 
 ## Before provisioning
 
@@ -75,9 +77,11 @@ The deployer needs permission to enable APIs, create the resources in `main.tf`,
 
 ### 1. Check locally and bootstrap the Google identity
 
-These tests use mock providers. The initialization downloads pinned provider binaries.
+Load and verify the image with [the deployment guide](../../docs/deployment.md#load-and-check-the-kit) first. Run the following commands from the extracted directory. These tests use mock providers. The initialization downloads pinned provider binaries.
 
 ```powershell
+$sourceImage = (Get-Content deploy/production.env).Split('=')[1]
+docker run --rm --pull never --network none -v "$($PWD.Path)/examples:/examples:ro" $sourceImage pilot check -C /examples/pilot.toml
 foreach ($dir in "deploy/gcp","deploy/gcp/aws-reader","deploy/gcp/azure-reader") {
     terraform "-chdir=$dir" init
     terraform "-chdir=$dir" validate
@@ -106,7 +110,7 @@ Use any combination of the following. Edit the corresponding input in `deploy/gc
 
 **GCP projects** — Enable [Cloud Billing export to BigQuery](https://docs.cloud.google.com/billing/docs/how-to/export-data-bigquery-tables/standard-usage) and wait for rows to arrive. Map each source project ID to its fully qualified export table in `gcp_exports`. Terraform gives the collector BigQuery Job User on the host and Data Viewer on each distinct table. The SQL filters by `project.id`. Access to a shared table permits reading its other projects too. For isolation, supply an authorized view restricted by the data owner with the same required columns. The query uses resource labels, then Cloud tags, then project labels. Charges without a project ID are outside this scope.
 
-**AWS accounts** — Enable [Cost Explorer and member access](https://docs.aws.amazon.com/cost-management/latest/userguide/ce-access.html) and activate all three cost allocation tags in billing. Authenticate Terraform to the intended account. The reader trusts Google tokens bound to the service account's numeric subject, authorized party and role-specific audience, as described in [AWS federation guidance](https://aws.amazon.com/blogs/security/access-aws-using-a-google-cloud-platform-native-workload-identity/). It grants only `ce:GetCostAndUsage`. The collector scopes to the assumed account. Use a separate member role for each account.
+**AWS accounts** — Enable [Cost Explorer and member access](https://docs.aws.amazon.com/cost-management/latest/userguide/ce-access.html) and activate all three cost allocation tags in billing. Authenticate Terraform to the intended account. The reader trusts Google tokens bound to the service account's numeric subject, authorized party and role-specific audience, as described in [AWS federation guidance](https://aws.amazon.com/blogs/security/access-aws-using-a-google-cloud-platform-native-workload-identity/). The default policy grants `ce:GetCostAndUsage`. The collector scopes to the assumed account. Use a separate member role for each account.
 
 ```powershell
 $env:TF_VAR_account_id = "123456789012"
@@ -129,13 +133,19 @@ terraform -chdir=deploy/gcp/azure-reader output -raw client_id
 
 Add the subscription ID, tenant and client ID to `azure_subscriptions`. The [Cost Management query](https://learn.microsoft.com/en-us/rest/api/cost-management/query/usage) groups each key with resource ID. Only the owner pass contributes charges. A project or TTL attaches when the resource ID, date, currency and amount agree and the value is unambiguous. Unmatched dimensions stay blank.
 
+### Optional inventory and initial billing history
+
+Leave `inventory` unset for billing alone. For selected accounts, enable the [target permissions](../../docs/pilot.md#plan-the-pilot) when applying each reader module. In the AWS reader set `inventory_regions = ["us-east-1", "us-west-2"]`. In the Azure reader set `inventory = true` and optionally `unused_ips = true`. Use separate target states. On the host, uncomment the matching `inventory` block in [terraform.tfvars.example](terraform.tfvars.example) in your own copy. Each inventory target must have billing configured.
+
+Set `initial_billing_days` before adding a reader for a longer first import. The default is 7. Use `max_scan_gb` for an approved per-query BigQuery limit. Check [pricing and history options](../../docs/pilot.md#control-cost-and-scope) with the project owners.
+
 ### 3. Publish the reviewed image and start the service
 
 ```powershell
 gcloud.cmd auth configure-docker ($repo.Split('/')[0])
-$image = "${repo}:ttl-001"
-docker build --platform linux/amd64 -t $image .
-docker run --rm $image digest --demo
+$image = "${repo}:$($sourceImage.Split(':')[-1])"
+docker tag $sourceImage $image
+docker run --rm --pull never --network none $image digest --demo
 docker push $image
 gcloud.cmd artifacts docker images describe $image
 ```
@@ -153,14 +163,14 @@ Substitute your service, project and region in the last command. Open [the authe
 
 ### 4. Verify and operate
 
-* Inspect [health](http://127.0.0.1:8098/healthz) and [allocations](http://127.0.0.1:8098/api/allocations). Wait for every source to leave pending and show a fresh update. An HTTP 200 while starting does not confirm billing access. Compare a known tagged group and the totals for each currency against the same complete days and metric in the cloud console.
+* Inspect [data readiness](http://127.0.0.1:8098/readyz) and [allocations](http://127.0.0.1:8098/api/allocations). [Service health](http://127.0.0.1:8098/healthz) can return 200 before the first successful import. Follow the [acceptance checks](../../docs/pilot.md#accept-the-rollout) for every source.
 * The service migrates the database and reconciles keyless readers for the `billing` worker at startup. Removed managed readers are disabled. Use a dedicated worker and one reader per account. Startup and six-hourly cycles check for due work. A 23-hour minimum since the last successful refresh normally gives one billed pass a day. On failure, prior data remains visible and the next cycle retries. Check Sources and the restricted `sync_runs` table for details. Refreshing the page does not call a provider.
 * To change sources, update the Terraform inputs and apply the reviewed plan. Secrets are mounted by version. The deployer can roll back by restoring the prior image digest and inputs. Retain database backups. Migration 5 rebuilds the daily primary key to separate currencies, so allow a maintenance window for existing large databases. The service and database have deletion protection.
 * For manual operation outside Terraform, use [the sample configuration](../../examples/allocation.toml) on a host with the same attached identity and a dedicated `FINOPS_DATABASE_URL`. Run `finops serve --dashboard --worker billing --load-allocations -C config.toml` after editing the sample. The read worker skips monthly budgets and write rules. `finops connections test NAME` and `finops sync --worker billing --days 30 -C config.toml` make billable calls. A manual sync forces the tag passes. Check each recorded status even if the command exits successfully.
 
 ## Optional Slack bot
 
-Set `slack` in the Terraform inputs to post a daily report and answer mentions in one channel. The bot uses Socket Mode, so the service needs no public endpoint for Slack. Follow steps 1 to 3 of [Slack bot](../../README.md#slack-bot), store both tokens in Secret Manager, and reference them:
+Set `slack` in the Terraform inputs to post a daily report and answer mentions in one channel. The bot uses Socket Mode, so the service needs no public endpoint for Slack. Follow steps 1 to 3 of [Slack bot](../../docs/slack.md#connect-one-workspace), store both tokens in Secret Manager, and reference them:
 
 ```hcl
 slack = {
@@ -171,6 +181,10 @@ slack = {
 ```
 
 Preview it with `finops slack report` against the database. The older owner digest still works for a separate channel, and is only sent on request.
+
+For optional private reminders, add `team_id = "T0123456789"` and `owners = { platform = "U0123456789" }` with your actual workspace and member IDs inside `slack`. Update the app permissions and review the [owner message workflow](../../docs/slack.md). Delivery stays disabled until you set `owner_reminders = true`. The defaults are `reminder_lead = "72h"` and `reminder_schedule = "15 * * * *"`. These reminders use stored billing data. Add `inventory_reminders = true` to include the last complete managed inventory. The Terraform module does not configure AI or send cost data to a model.
+
+To collect billing by service add the top-level input `allocation_services = ["aws", "azure"]`. This may increase billed AWS requests. See [service breakdowns and coverage](../../docs/billing-coverage.md).
 
 Run `finops digest --worker billing` against the database to preview each owner and currency.
 

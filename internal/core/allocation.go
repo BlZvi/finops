@@ -11,7 +11,10 @@ import (
 // are base rows, never the additive tag:* breakdowns used by legacy reports.
 const AllocationUsage = "allocation"
 
-type AllocationKeys struct{ Owner, Project, TTL string }
+type AllocationKeys struct {
+	Owner, Project, TTL string
+	Services            bool // Opt into the extra AWS and Azure billing queries.
+}
 
 func Keys(params map[string]string) (AllocationKeys, error) {
 	get := func(name string) string {
@@ -20,7 +23,14 @@ func Keys(params map[string]string) (AllocationKeys, error) {
 		}
 		return name
 	}
-	k := AllocationKeys{get("owner"), get("project"), get("ttl")}
+	k := AllocationKeys{Owner: get("owner"), Project: get("project"), TTL: get("ttl")}
+	switch strings.TrimSpace(params["allocation_services"]) {
+	case "", "false":
+	case "true":
+		k.Services = true
+	default:
+		return k, fmt.Errorf("allocation_services must be true or false")
+	}
 	if strings.EqualFold(k.Owner, k.Project) || strings.EqualFold(k.Project, k.TTL) || strings.EqualFold(k.Owner, k.TTL) {
 		return k, fmt.Errorf("owner_key, project_key and ttl_key must be distinct")
 	}

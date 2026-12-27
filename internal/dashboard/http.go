@@ -28,9 +28,21 @@ func Handler(load Loader, history HistoryLoader) http.Handler {
 	return WithInventory(load, history, nil)
 }
 func WithInventory(load Loader, history HistoryLoader, snap *fleet.Snapshot) http.Handler {
+	var d Data
+	if snap != nil {
+		d.Snapshots = []fleet.Snapshot{*snap}
+	}
+	return WithData(load, history, d)
+}
+func buildHandler(load Loader, history HistoryLoader, d Data) http.Handler {
+	var snap *fleet.Snapshot
+	if n := len(d.Snapshots); n > 0 {
+		snap = &d.Snapshots[n-1]
+	}
 	mux := http.NewServeMux()
 	mountV1(mux, load, history, snap)
-	for route, name := range map[string]string{"/{$}": "index.html", "/app.css": "app.css", "/app.js": "app.js", "/history.js": "history.js", "/fleet.js": "fleet.js", "/icon.svg": "icon.svg", "/api/v1/openapi.json": "openapi.json"} {
+	mountInsights(mux, d, history)
+	for route, name := range map[string]string{"/{$}": "index.html", "/app.css": "app.css", "/app.js": "app.js", "/history.js": "history.js", "/fleet.js": "fleet.js", "/insights.js": "insights.js", "/insights.css": "insights.css", "/icon.svg": "icon.svg", "/api/v1/openapi.json": "openapi.json"} {
 		mux.HandleFunc("GET "+route, func(w http.ResponseWriter, r *http.Request) {
 			b, err := assets.ReadFile("web/" + name)
 			if err != nil {

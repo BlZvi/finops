@@ -156,7 +156,7 @@ function showRows(rows,title,life=false){
 }
 function coveragePanel(f){
   const panel=fleetPanel('Tag coverage','Direct tags take priority. Inherited ownership can hide unassigned spend.');
-  const keys=['owner','project','ttl','expires_at','environment','team','cost_center','managed_by','schedule','protected','on_expiry'];
+  const keys=['owner','project','ttl','expires_at','environment','team','stack','pipeline','run_id','cost_center','managed_by','schedule','protected','on_expiry'];
   panel.append(fleetTable(['Tag','Direct','Inherited','Missing','Missing spend'],
     keys.filter(key=>f.coverage[key]).map(key=>{
       const c=f.coverage[key];

@@ -1,0 +1,17 @@
+{
+  "asOf": "2026-02-10T12:00:00Z",
+  "source": "Offline Jenkins example",
+  "demo": true,
+  "resources": [
+    {
+      "id":"runner-42","cloud":"aws","account":"sandbox","location":"us-east-1",
+      "kind":"VM","class":"m5.xlarge","state":"running","created":"2026-02-10T11:00:00Z",
+      "tags":{"job_name":"checkout-sqa","build_number":"42","owner":"qa","project":"checkout","ttl":"4h"}
+    },
+    {
+      "id":"other-job","cloud":"aws","account":"sandbox","location":"us-east-1",
+      "kind":"VM","class":"m5.large","state":"running","created":"2026-02-10T11:00:00Z",
+      "tags":{"job_name":"catalog-sqa","build_number":"42","owner":"qa","project":"catalog","ttl":"4h"}
+    }
+  ]
+}

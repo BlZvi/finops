@@ -201,7 +201,7 @@ func ExportAuditPDF(reports []core.AuditReport, w io.Writer, opts PDFOptions) er
 			})
 
 		// Stopped instances
-		addAuditSection(pdf, "Stopped EC2 Instances", len(report.StoppedInstances),
+		addAuditSection(pdf, "Stopped VMs", len(report.StoppedInstances),
 			func() {
 				if len(report.StoppedInstances) == 0 {
 					return
@@ -213,28 +213,41 @@ func ExportAuditPDF(reports []core.AuditReport, w io.Writer, opts PDFOptions) er
 			})
 
 		// Unused volumes
-		addAuditSection(pdf, "Unused EBS Volumes", len(report.UnusedVolumes),
+		addAuditSection(pdf, "Unattached disks", len(report.UnusedVolumes),
 			func() {
 				if len(report.UnusedVolumes) == 0 {
 					return
 				}
 				pdf.SetFont("Arial", "", 9)
 				for _, v := range report.UnusedVolumes {
-					pdf.CellFormat(0, 5, fmt.Sprintf("• %s (%s) - %s", v.ID, v.Region, v.Reason), "", 1, "L", false, 0, "")
+					pdf.MultiCell(0, 5, fmt.Sprintf("%s (%s) - %s", v.ID, v.Region, v.Reason), "", "L", false)
 				}
 			})
 
-		// Unused IPs
-		addAuditSection(pdf, "Unused Elastic IPs", len(report.UnusedIPs),
+		addAuditSection(pdf, "gp2 to gp3 reviews", len(report.GP2Volumes), func() {
+			pdf.SetFont("Arial", "", 9)
+			for _, v := range report.GP2Volumes {
+				pdf.MultiCell(0, 5, fmt.Sprintf("%s (%s) - %s", v.ID, v.Region, v.Reason), "", "L", false)
+			}
+		})
+		addAuditSection(pdf, "Unassociated public IPs", len(report.UnusedIPs),
 			func() {
 				if len(report.UnusedIPs) == 0 {
 					return
 				}
 				pdf.SetFont("Arial", "", 9)
 				for _, e := range report.UnusedIPs {
-					pdf.CellFormat(0, 5, fmt.Sprintf("• %s (%s)", e.ID, e.Region), "", 1, "L", false, 0, "")
+					pdf.MultiCell(0, 5, fmt.Sprintf("%s (%s) - %s", e.ID, e.Region, e.Reason), "", "L", false)
 				}
 			})
+
+		if len(report.Errors) > 0 {
+			addAuditSection(pdf, "Incomplete checks", len(report.Errors), func() {
+				for _, e := range report.Errors {
+					pdf.MultiCell(0, 5, fmt.Sprintf("%s %s", e.Check, e.Region), "", "L", false)
+				}
+			})
+		}
 
 		// Budget alerts
 		addAuditSection(pdf, "Budget Alerts", len(report.BudgetAlerts),

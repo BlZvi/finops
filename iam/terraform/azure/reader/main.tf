@@ -23,6 +23,8 @@ resource "azurerm_role_definition" "reader" {
       "Microsoft.Management/managementGroups/descendants/read",
       "Microsoft.Compute/virtualMachines/read",
       "Microsoft.Compute/virtualMachines/instanceView/read",
+      "Microsoft.Compute/disks/read",
+      "Microsoft.Network/publicIPAddresses/read",
     ]
     not_actions = []
   }

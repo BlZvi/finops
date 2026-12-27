@@ -31,7 +31,13 @@ func (s *Store) ApplyAllocations(ctx context.Context, worker string, conns []Con
             VALUES ($1,$2,$3,$4,'read',$5::jsonb || '{"managed":"allocation"}'::jsonb,$6)
             ON CONFLICT (name) DO UPDATE SET method=excluded.method,spec=excluded.spec,enabled=true
             WHERE connections.mode='read' AND connections.cloud=excluded.cloud AND connections.worker=$6
-              AND connections.spec->>'managed'='allocation'`, c.ID, c.Cloud, c.Name, c.Method, c.Spec, worker)
+              AND connections.spec->>'managed'='allocation'
+              AND CASE connections.cloud
+                WHEN 'gcp' THEN connections.spec#>>'{params,project_id}' IS NOT DISTINCT FROM excluded.spec#>>'{params,project_id}'
+                WHEN 'azure' THEN connections.spec#>>'{params,subscription_id}' IS NOT DISTINCT FROM excluded.spec#>>'{params,subscription_id}'
+                WHEN 'aws' THEN split_part(connections.spec#>>'{params,role_arn}',':',5) IS NOT DISTINCT FROM split_part(excluded.spec#>>'{params,role_arn}',':',5)
+                ELSE false
+              END`, c.ID, c.Cloud, c.Name, c.Method, c.Spec, worker)
 		if err != nil {
 			return err
 		}

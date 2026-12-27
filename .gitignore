@@ -64,4 +64,6 @@ output/
 /*.pdf
 /*.sql
 /allocation.toml
+/deploy/production/
+/deploy/production.env
 /.playwright-mcp/

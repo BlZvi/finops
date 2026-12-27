@@ -1,0 +1,58 @@
+# Validate offline with go run ./cmd/finops pilot check -C examples/pilot.toml
+# These are placeholders. The Cloud Run module generates its own JSON from tfvars.
+sync_schedule = "0 */6 * * *"
+slow_sync_interval = "23h"
+stale_after = "36h"
+initial_billing_days = 7
+
+[[connections]]
+name = "gcp-project-a"
+worker = "billing"
+cloud = "gcp"
+method = "adc"
+[connections.params]
+billing_mode = "allocation"
+project_id = "project-a"
+job_project = "finops-host"
+billing_export_table = "billing-hub.costs.gcp_billing_export_v1_EXAMPLE"
+max_scan_gb = "10"
+inventory = "true"
+inventory_ips = "true"
+
+# This project participates in billing only.
+[[connections]]
+name = "gcp-project-b"
+worker = "billing"
+cloud = "gcp"
+method = "adc"
+[connections.params]
+billing_mode = "allocation"
+project_id = "project-b"
+job_project = "finops-host"
+billing_export_table = "billing-hub.costs.gcp_billing_export_v1_EXAMPLE"
+max_scan_gb = "10"
+
+[[connections]]
+name = "aws-123456789012"
+worker = "billing"
+cloud = "aws"
+method = "gcp_federation"
+regions = ["us-east-1", "us-west-2"]
+[connections.params]
+billing_mode = "allocation"
+role_arn = "arn:aws:iam::123456789012:role/FinOpsBillingReader"
+audience = "arn:aws:iam::123456789012:role/FinOpsBillingReader"
+inventory = "true"
+
+[[connections]]
+name = "azure-00000000-0000-0000-0000-000000000001"
+worker = "billing"
+cloud = "azure"
+method = "federated_gcp"
+[connections.params]
+billing_mode = "allocation"
+subscription_id = "00000000-0000-0000-0000-000000000001"
+tenant_id = "00000000-0000-0000-0000-000000000002"
+client_id = "00000000-0000-0000-0000-000000000003"
+inventory = "true"
+inventory_ips = "true"

@@ -27,7 +27,7 @@ Combine the target flags in one command for a combined file. The GCP project and
 
 Additional kinds such as images and repositories can be supplied as priced records in JSON. Pod metadata and shares also require a separate source. The inventory CLI does not collect these automatically. The [trust guide](../deploy/gcp/README.md) covers scheduled billing readers and their permissions separately.
 
-`dashboard` reads the snapshot once at startup. Refresh reads that same snapshot. Restart with a new file to update it. To include actual charges, add `--billing-csv charges.csv` or configure the existing database and billing worker. In `serve --dashboard --inventory FILE`, the file is visible to every viewer of that dashboard. Supply only data in the intended worker's scope. Bind to loopback or restrict access through IAM. The dashboard has no built-in authentication.
+`--inventory FILE` loads one snapshot at startup. For new data on refresh use [snapshot history](insights.md). Add `--billing-csv charges.csv` or configure the database and a billing worker to include actual charges. Files are visible to every viewer by default. Supply only data in the intended worker's scope. Bind to loopback or restrict access through IAM. Optional [personal logins](insights.md#personal-logins) restrict both the UI and API.
 
 ## Costs and time
 
@@ -48,6 +48,9 @@ Keys are case insensitive. Spaces and hyphens normalize to underscores. Resource
 | `owner` | `uc_owner`, `created_by`, `creator` |
 | `project` | `uc_project`, `workload` |
 | `team` | `team_name`, `owner_group` |
+| `stack` | `environment_id`, `deployment_id` |
+| `pipeline` | `job_name`, `ci_project_path` |
+| `run_id` | `build_id`, `build_number`, `ci_pipeline_id`, `jenkins_build`, `test_run` |
 | `environment` | `env`, `stage` |
 | `cost_center` | `costcenter` |
 | `managed_by` | `managedby` |

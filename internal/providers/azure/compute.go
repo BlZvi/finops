@@ -124,6 +124,15 @@ func (p *Provider) RunAudit(ctx context.Context, accountID string, opts core.Aud
 		report.Errors = append(report.Errors, core.AuditError{Check: check, Message: err.Error()})
 	}
 
+	if opts.CheckUnused {
+		if err := p.auditDisks(ctx, report); err != nil {
+			fail(core.CheckVolumes, err)
+		}
+		if err := p.auditIPs(ctx, report); err != nil {
+			fail(core.CheckIPs, err)
+		}
+	}
+
 	// Check for stopped/deallocated VMs
 	if opts.CheckStopped {
 		client, err := armcompute.NewVirtualMachinesClient(accountID, p.credential, p.clientOpts)

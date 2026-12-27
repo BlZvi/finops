@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -19,8 +20,9 @@ var migrations embed.FS
 
 // Env vars for the write pool and the read-only AI pool.
 const (
-	DatabaseURLEnv   = "FINOPS_DATABASE_URL"
-	AIDatabaseURLEnv = "FINOPS_AI_DATABASE_URL"
+	DatabaseURLEnv          = "FINOPS_DATABASE_URL"
+	DatabasePasswordFileEnv = "FINOPS_DATABASE_PASSWORD_FILE"
+	AIDatabaseURLEnv        = "FINOPS_AI_DATABASE_URL"
 )
 
 // lockPoolSize bounds concurrently held advisory locks (each holds one session). It is a
@@ -36,22 +38,43 @@ type Store struct {
 // Open connects using FINOPS_DATABASE_URL.
 func Open(ctx context.Context) (*Store, error) { return OpenEnv(ctx, DatabaseURLEnv) }
 
-// OpenEnv connects using the URL in the named env var.
-func OpenEnv(ctx context.Context, env string) (*Store, error) {
+// poolConfig keeps the application password out of Compose's URL and
+// environment. A separate reporting connection never inherits this secret.
+func poolConfig(env string) (*pgxpool.Config, error) {
 	url := os.Getenv(env)
 	if url == "" {
 		return nil, fmt.Errorf("%s not set", env)
 	}
-	pool, err := pgxpool.New(ctx, url)
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, err
+	}
+	if path := os.Getenv(DatabasePasswordFileEnv); env == DatabaseURLEnv && path != "" {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("read %s: %w", DatabasePasswordFileEnv, err)
+		}
+		password := strings.TrimRight(string(data), "\r\n")
+		if password == "" || strings.ContainsAny(password, "\r\n\x00") {
+			return nil, fmt.Errorf("%s must contain a single nonempty line", DatabasePasswordFileEnv)
+		}
+		cfg.ConnConfig.Password = password
+	}
+	return cfg, nil
+}
+
+// OpenEnv connects using the URL in the named env var.
+func OpenEnv(ctx context.Context, env string) (*Store, error) {
+	cfg, err := poolConfig(env)
+	if err != nil {
+		return nil, err
+	}
+	lcfg := cfg.Copy()
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
 	if err := pool.Ping(ctx); err != nil {
-		pool.Close()
-		return nil, err
-	}
-	lcfg, err := pgxpool.ParseConfig(url)
-	if err != nil {
 		pool.Close()
 		return nil, err
 	}

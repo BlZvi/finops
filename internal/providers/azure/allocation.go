@@ -18,8 +18,8 @@ type resourceDay struct {
 }
 
 // A query supports two grouping columns. Anchor every observation to the
-// resource and day, and take charges only from the owner pass. Attach a
-// dimension only when it covers the exact same spend and has one value.
+// resource, day and currency. Attach a tag only when it covers the exact
+// same spend and has one value.
 type resourceTags map[resourceDay]map[string]map[string]float64
 
 func (groups resourceTags) add(page *cm.QueryProperties, canonical, key string) error {
@@ -37,7 +37,12 @@ func (groups resourceTags) add(page *cm.QueryProperties, canonical, key string) 
 			return fmt.Errorf("azure allocation missing %s", name)
 		}
 	}
-	if _, ok := columns["tagvalue"]; !ok {
+	if canonical == "service" {
+		if _, ok := columns["servicename"]; !ok {
+			return fmt.Errorf("azure allocation missing ServiceName")
+		}
+		key = "" // The second grouping is a dimension, not a tag.
+	} else if _, ok := columns["tagvalue"]; !ok {
 		if _, ok := columns[strings.ToLower(key)]; !ok {
 			return fmt.Errorf("azure allocation missing tag value for %s", key)
 		}
@@ -57,7 +62,9 @@ func (groups resourceTags) add(page *cm.QueryProperties, canonical, key string) 
 		if len(row) != len(page.Columns) {
 			return fmt.Errorf("azure allocation: short row")
 		}
-		if _, ok := row[cost].(float64); !ok || row[columns["currency"]] == nil || row[columns["currency"]] == "" {
+		amount, ok := row[cost].(float64)
+		currency, _ := row[columns["currency"]].(string)
+		if !ok || math.IsNaN(amount) || math.IsInf(amount, 0) || strings.TrimSpace(currency) == "" {
 			return fmt.Errorf("azure allocation: invalid amount or currency")
 		}
 		r := parsed[i]
@@ -69,7 +76,33 @@ func (groups resourceTags) add(page *cm.QueryProperties, canonical, key string) 
 		if groups[d][canonical] == nil {
 			groups[d][canonical] = map[string]float64{}
 		}
-		groups[d][canonical][r.Tags[key]] += r.Cost
+		value := r.Tags[key]
+		if canonical == "service" {
+			service, _ := row[columns["servicename"]].(string)
+			value = strings.TrimSpace(service)
+			if value == "" {
+				value = "Unknown service"
+			}
+		}
+		groups[d][canonical][value] += r.Cost
+	}
+	return nil
+}
+
+func (groups resourceTags) reconcileServices() error {
+	for _, group := range groups {
+		var diff float64
+		for _, cost := range group["owner"] {
+			diff += cost
+		}
+		for _, cost := range group["service"] {
+			diff -= cost
+		}
+		if len(group["owner"]) != 0 || len(group["service"]) != 0 {
+			if len(group["owner"]) == 0 || len(group["service"]) == 0 || math.Abs(diff) > 0.00001 {
+				return fmt.Errorf("azure allocation: service and owner totals changed during sync, retry")
+			}
+		}
 	}
 	return nil
 }
@@ -91,8 +124,28 @@ func (groups resourceTags) rows() []core.CostRow {
 			}
 			return ""
 		}
+		project, ttl := unambiguous("project"), unambiguous("ttl")
+		services := group["service"]
 		for owner, cost := range group["owner"] {
-			out = append(out, core.AllocationRow(d.day, d.currency, cost, owner, unambiguous("project"), unambiguous("ttl")))
+			// With exactly one owner we can use each service charge directly.
+			// Otherwise never infer an owner/service pairing from equal costs.
+			if len(group["owner"]) == 1 && len(services) != 0 {
+				for name, amount := range services {
+					r := core.AllocationRow(d.day, d.currency, amount, owner, project, ttl)
+					r.Service = name
+					out = append(out, r)
+				}
+				continue
+			}
+			r := core.AllocationRow(d.day, d.currency, cost, owner, project, ttl)
+			if len(services) == 1 {
+				for name := range services {
+					r.Service = name
+				}
+			} else if len(services) > 1 {
+				r.Service = "Unknown service"
+			}
+			out = append(out, r)
 		}
 	}
 	return out
@@ -107,6 +160,18 @@ func (p *Provider) CollectAllocations(ctx context.Context, account string, from,
 		}, func(page *cm.QueryProperties) error { return groups.add(page, tag.name, tag.key) })
 		if err != nil {
 			return nil, fmt.Errorf("azure allocation %s: %w", tag.key, err)
+		}
+	}
+	if k.Services {
+		err := p.usage(ctx, account, from, to, []*cm.QueryGrouping{
+			{Type: toPtr(cm.QueryColumnTypeDimension), Name: toPtr("ResourceId")},
+			{Type: toPtr(cm.QueryColumnTypeDimension), Name: toPtr("ServiceName")},
+		}, func(page *cm.QueryProperties) error { return groups.add(page, "service", "") })
+		if err != nil {
+			return nil, fmt.Errorf("azure allocation services: %w", err)
+		}
+		if err := groups.reconcileServices(); err != nil {
+			return nil, err
 		}
 	}
 	return groups.rows(), nil

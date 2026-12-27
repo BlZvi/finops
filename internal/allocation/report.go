@@ -31,16 +31,17 @@ type Charge struct {
 
 type Line struct {
 	Group
-	First       string   `json:"first"`
-	Last        string   `json:"last"`
-	Actual      float64  `json:"actual"`
-	Daily       float64  `json:"daily"`
-	Remaining   *float64 `json:"remaining"`
-	AfterExpiry float64  `json:"afterExpiry"`
-	Expiry      string   `json:"expiry,omitempty"`
-	DaysLeft    float64  `json:"daysLeft"`
-	Status      string   `json:"status"`
-	Relative    bool     `json:"relative,omitempty"`
+	Services    map[string]float64 `json:"services"`
+	First       string             `json:"first"`
+	Last        string             `json:"last"`
+	Actual      float64            `json:"actual"`
+	Daily       float64            `json:"daily"`
+	Remaining   *float64           `json:"remaining"`
+	AfterExpiry float64            `json:"afterExpiry"`
+	Expiry      string             `json:"expiry,omitempty"`
+	DaysLeft    float64            `json:"daysLeft"`
+	Status      string             `json:"status"`
+	Relative    bool               `json:"relative,omitempty"`
 }
 
 type Report struct {
@@ -101,6 +102,7 @@ func Build(now time.Time, charges []Charge) Report {
 	type bucket struct {
 		first, last time.Time
 		costs       [Window]float64
+		services    map[string]float64
 	}
 	groups := map[Group]*bucket{}
 	for _, c := range charges {
@@ -109,7 +111,7 @@ func Build(now time.Time, charges []Charge) Report {
 		}
 		b := groups[c.Group]
 		if b == nil {
-			b = &bucket{}
+			b = &bucket{services: map[string]float64{}}
 			groups[c.Group] = b
 		}
 		first := c.First
@@ -123,9 +125,14 @@ func Build(now time.Time, charges []Charge) Report {
 			b.last = c.Day
 		}
 		b.costs[int(c.Day.Sub(from)/(24*time.Hour))] += c.Cost
+		service := c.Service
+		if service == "" {
+			service = "All services"
+		}
+		b.services[service] += c.Cost
 	}
 	for g, b := range groups {
-		line := Line{Group: g, First: b.first.Format(time.DateOnly), Last: b.last.Format(time.DateOnly)}
+		line := Line{Group: g, Services: b.services, First: b.first.Format(time.DateOnly), Last: b.last.Format(time.DateOnly)}
 		end, relative := expiry(g.TTL, b.first)
 		line.Relative = relative
 		for i, v := range b.costs {

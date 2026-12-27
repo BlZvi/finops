@@ -220,7 +220,7 @@ func ExportAuditCSV(reports []core.AuditReport, w io.Writer) error {
 
 	header := []string{
 		"Account ID", "Untagged Resources", "Stopped Instances",
-		"Unused Volumes", "Unused IPs", "Budget Alerts",
+		"Unused Volumes", "Unused IPs", "Budget Alerts", "gp2 migration reviews", "Incomplete checks",
 	}
 	if err := writer.Write(header); err != nil {
 		return err
@@ -234,6 +234,8 @@ func ExportAuditCSV(reports []core.AuditReport, w io.Writer) error {
 			fmt.Sprintf("%d", len(r.UnusedVolumes)),
 			fmt.Sprintf("%d", len(r.UnusedIPs)),
 			fmt.Sprintf("%d", len(r.BudgetAlerts)),
+			fmt.Sprintf("%d", len(r.GP2Volumes)),
+			fmt.Sprintf("%d", len(r.Errors)),
 		}
 		if err := writer.Write(row); err != nil {
 			return err

@@ -98,7 +98,15 @@ type UnusedResource struct {
 	Name        string            // Resource name
 	Tags        map[string]string // Tags/labels
 	SizeGB      int               // Provisioned size (volumes)
-	MonthlyCost float64           // Estimated monthly cost
+	MonthlyCost float64           `json:",omitempty"` // Estimated monthly cost, zero when unknown
+}
+
+// GP2Volume is a migration to review, distinct from removing an unused disk.
+type GP2Volume struct {
+	ID, Name, Region string
+	Tags             map[string]string
+	Reason           string
+	MonthlySaving    *float64 // Positive USD delta at comparable performance, nil when unknown
 }
 
 // NATGatewayInfo represents a NAT Gateway with cost information.
@@ -166,6 +174,7 @@ const (
 	CheckTags      = "tags"
 	CheckVMs       = "stopped-vms"
 	CheckVolumes   = "volumes"
+	CheckGP2       = "gp2"
 	CheckIPs       = "ips"
 	CheckNAT       = "nat-gateways"
 	CheckSnapshots = "snapshots"
@@ -212,6 +221,7 @@ type AuditReport struct {
 	UntaggedResources []UntaggedResource // Resources missing required tags
 	StoppedInstances  []ComputeInstance  // Stopped compute instances
 	UnusedVolumes     []UnusedResource   // Unattached volumes
+	GP2Volumes        []GP2Volume        // Attached gp2 to gp3 candidates
 	UnusedIPs         []UnusedResource   // Unassociated IPs
 	BudgetAlerts      []Budget           // Budgets that have been exceeded
 

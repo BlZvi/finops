@@ -1,0 +1,45 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.10.5",
+  "complete": true,
+  "errored": false,
+  "resource_changes": [
+    {
+      "address": "module.sqa.aws_instance.runner[0]",
+      "mode": "managed",
+      "type": "aws_instance",
+      "name": "runner",
+      "change": {
+        "actions": ["delete", "create"],
+        "before": {
+          "instance_type": "m5.large",
+          "availability_zone": "us-east-1a",
+          "tags": {"owner":"qa","project":"checkout","ttl":"infinite"},
+          "root_block_device": [{"volume_size": 30, "volume_type":"gp3", "iops":3000, "throughput":125}]
+        },
+        "after": {
+          "instance_type": "m5.xlarge",
+          "availability_zone": "us-east-1a",
+          "tags": {"owner":"qa","project":"checkout","ttl":"4h","pipeline":"checkout-sqa","run_id":"42"},
+          "root_block_device": [{"volume_size": 40, "volume_type":"gp3", "iops":3000, "throughput":125}]
+        },
+        "after_unknown": {"arn":true,"id":true,"root_block_device":[{"volume_id":true}]}
+      }
+    },
+    {
+      "address": "aws_ebs_volume.results",
+      "mode": "managed",
+      "type": "aws_ebs_volume",
+      "name": "results",
+      "change": {
+        "actions": ["create"],
+        "before": null,
+        "after": {
+          "availability_zone":"us-east-1a","type":"gp3","size":100,"iops":3000,"throughput":125,
+          "tags":{"owner":"qa","project":"checkout","ttl":"6h","pipeline":"checkout-sqa","run_id":"42"}
+        },
+        "after_unknown": {"id":true}
+      }
+    }
+  ]
+}

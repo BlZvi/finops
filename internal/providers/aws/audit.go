@@ -2,6 +2,7 @@ package aws
 
 import (
 	"context"
+	"fmt"
 	"sync"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -14,6 +15,7 @@ import (
 	rdstypes "github.com/aws/aws-sdk-go-v2/service/rds/types"
 
 	"github.com/BlZvi/finops-dashboard/internal/core"
+	"github.com/BlZvi/finops-dashboard/internal/fleet"
 )
 
 // RequiredTags defines the tags that should be present on all resources.
@@ -51,6 +53,7 @@ func (p *Provider) RunAudit(ctx context.Context, accountID string, opts core.Aud
 	}
 	if opts.CheckUnused {
 		wg.Go(func() { report.UnusedVolumes = eachRegion(ctx, regions, core.CheckVolumes, fail, p.getUnusedVolumes) })
+		wg.Go(func() { report.GP2Volumes = eachRegion(ctx, regions, core.CheckGP2, fail, p.getGP2Volumes) })
 		wg.Go(func() { report.UnusedIPs = eachRegion(ctx, regions, core.CheckIPs, fail, p.getUnusedEIPs) })
 	}
 	// Extended audits always run.
@@ -277,12 +280,15 @@ func (p *Provider) getUnusedVolumes(ctx context.Context, region string) ([]core.
 			return resources, err
 		}
 		for _, vol := range page.Volumes {
+			if vol.State != ec2types.VolumeStateAvailable || len(vol.Attachments) != 0 {
+				continue
+			}
 			size := int(aws.ToInt32(vol.Size))
 			resources = append(resources, core.UnusedResource{
 				ID:          aws.ToString(vol.VolumeId),
 				Type:        "ebs-volume",
 				Region:      region,
-				Reason:      "unattached",
+				Reason:      fmt.Sprintf("EBS %s is available with no attachments. Approximate us-east-1 capacity rate", vol.VolumeType),
 				Name:        getTagValue(vol.Tags, "Name"),
 				Tags:        ec2TagMap(vol.Tags),
 				SizeGB:      size,
@@ -291,6 +297,40 @@ func (p *Provider) getUnusedVolumes(ctx context.Context, region string) ([]core.
 		}
 	}
 	return resources, nil
+}
+
+// Query attached gp2 separately so a failed page cannot resolve old migration
+// findings or invalidate a successful unattached volume scan.
+func (p *Provider) getGP2Volumes(ctx context.Context, region string) ([]core.GP2Volume, error) {
+	var out []core.GP2Volume
+	pages := ec2.NewDescribeVolumesPaginator(ec2.NewFromConfig(p.ConfigForRegion(region)), &ec2.DescribeVolumesInput{
+		Filters: []ec2types.Filter{{Name: aws.String("status"), Values: []string{"in-use"}}, {Name: aws.String("volume-type"), Values: []string{"gp2"}}},
+	})
+	for pages.HasMorePages() {
+		page, err := pages.NextPage(ctx)
+		if err != nil {
+			return out, err
+		}
+		for _, v := range page.Volumes {
+			if v.VolumeType != ec2types.VolumeTypeGp2 || v.State != ec2types.VolumeStateInUse || v.OutpostArn != nil {
+				continue
+			}
+			size := int(aws.ToInt32(v.Size))
+			if size <= 0 || aws.ToString(v.VolumeId) == "" {
+				return out, fmt.Errorf("missing gp2 volume identity or size")
+			}
+			zone := aws.ToString(v.AvailabilityZone)
+			standard := region == "us-east-1" && len(zone) == len(region)+1 && zone[:len(region)] == region && zone[len(region)] >= 'a' && zone[len(region)] <= 'z'
+			reason, saving := fleet.GP3Review(size, standard)
+			if reason == "" {
+				continue
+			}
+			candidate := core.GP2Volume{ID: *v.VolumeId, Name: getTagValue(v.Tags, "Name"), Region: region, Tags: ec2TagMap(v.Tags),
+				Reason: reason, MonthlySaving: saving}
+			out = append(out, candidate)
+		}
+	}
+	return out, nil
 }
 
 // getUnusedEIPs finds Elastic IPs that are not associated.

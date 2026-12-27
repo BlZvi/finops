@@ -1,14 +1,15 @@
 # GoReleaser config
 version: 2
 
-before:
-  hooks:
-    - go mod tidy
+project_name: finops-dashboard
 
 builds:
   - id: finops
     main: ./cmd/finops
     binary: finops
+    flags:
+      - -trimpath
+      - -mod=readonly
     env:
       - CGO_ENABLED=0
     goos:
@@ -44,9 +45,7 @@ changelog:
       - Merge pull request
       - Merge branch
 
+# The release job combines the binaries, the tested deployment kit and the
+# registry digest before publishing them together through the GitHub CLI.
 release:
-  github:
-    owner: BlZvi
-    name: finops-dashboard
-  draft: false
-  prerelease: auto
+  disable: true

@@ -133,20 +133,24 @@ locals {
   }
   params = { for cloud in ["gcp", "aws", "azure"] : cloud => merge(
     { billing_mode = "allocation" },
+    contains(var.allocation_services, cloud) ? { allocation_services = "true" } : {},
     { for k, v in lookup(var.cloud_tag_keys, cloud, var.tag_keys) : "${k}_key" => v }
   ) }
   connections = concat(
     [for project, table in var.gcp_exports : {
-      cloud  = "gcp", name = "gcp-${project}", method = "adc", worker = "billing",
-      params = merge(local.params.gcp, { project_id = project, job_project = var.project_id, billing_export_table = table })
+      cloud = "gcp", name = "gcp-${project}", method = "adc", worker = "billing",
+      params = merge(local.params.gcp, try(local.inventory_params.gcp[project], {}),
+        var.max_scan_gb > 0 ? { max_scan_gb = tostring(var.max_scan_gb) } : {},
+      { project_id = project, job_project = var.project_id, billing_export_table = table })
     }],
     [for arn in var.aws_roles : {
-      cloud  = "aws", name = "aws-${split(":", arn)[4]}", method = "gcp_federation", worker = "billing",
-      params = merge(local.params.aws, { role_arn = arn, audience = arn })
+      cloud   = "aws", name = "aws-${split(":", arn)[4]}", method = "gcp_federation", worker = "billing",
+      regions = sort(tolist(lookup(var.inventory.aws_regions, split(":", arn)[4], toset([]))))
+      params  = merge(local.params.aws, try(local.inventory_params.aws[split(":", arn)[4]], {}), { role_arn = arn, audience = arn })
     }],
     [for subscription, app in var.azure_subscriptions : {
       cloud  = "azure", name = "azure-${subscription}", method = "federated_gcp", worker = "billing",
-      params = merge(local.params.azure, app, { subscription_id = subscription })
+      params = merge(local.params.azure, try(local.inventory_params.azure[subscription], {}), app, { subscription_id = subscription })
     }]
   )
 }
@@ -155,16 +159,24 @@ resource "google_secret_manager_secret_version" "connections" {
   count  = local.live
   secret = google_secret_manager_secret.settings["connections"].id
   secret_data = jsonencode(merge({
-    connections        = local.connections
-    sync_schedule      = "0 */6 * * *"
-    slow_sync_interval = "23h"
-    stale_after        = "36h"
+    connections          = local.connections
+    initial_billing_days = var.initial_billing_days
+    inventory_rates      = var.inventory_rates
+    sync_schedule        = "0 */6 * * *"
+    slow_sync_interval   = "23h"
+    stale_after          = "36h"
     }, var.slack == null ? {} : {
     slack_bot = {
-      channel         = var.slack.channel
-      report_schedule = var.slack.report_schedule
-      bot_token       = "env:SLACK_BOT_TOKEN"
-      app_token       = "env:SLACK_APP_TOKEN"
+      channel           = var.slack.channel
+      report_schedule   = var.slack.report_schedule
+      team_id           = var.slack.team_id
+      owners            = var.slack.owners
+      owner_reminders   = var.slack.owner_reminders
+      inventory         = var.slack.inventory_reminders ? "managed" : ""
+      reminder_lead     = var.slack.reminder_lead
+      reminder_schedule = var.slack.reminder_schedule
+      bot_token         = "env:SLACK_BOT_TOKEN"
+      app_token         = "env:SLACK_APP_TOKEN"
     }
   }))
   lifecycle {
@@ -257,7 +269,7 @@ resource "google_cloud_run_v2_service" "dashboard" {
       }
     }
   }
-  depends_on = [google_secret_manager_secret_iam_member.access, google_secret_manager_secret_iam_member.master_key, google_secret_manager_secret_iam_member.slack, google_project_iam_member.sql, google_project_iam_member.job, google_bigquery_table_iam_member.exports]
+  depends_on = [google_secret_manager_secret_iam_member.access, google_secret_manager_secret_iam_member.master_key, google_secret_manager_secret_iam_member.slack, google_project_iam_member.sql, google_project_iam_member.job, google_bigquery_table_iam_member.exports, google_project_iam_member.inventory]
 }
 
 resource "google_cloud_run_v2_service_iam_member" "viewer" {

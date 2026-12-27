@@ -76,6 +76,8 @@ type AuditOutput struct {
 	StoppedInstances  []core.ComputeInstance  `json:"stopped_instances,omitempty"`
 	UntaggedResources []core.UntaggedResource `json:"untagged_resources,omitempty"`
 	UnusedVolumes     []core.UnusedResource   `json:"unused_volumes,omitempty"`
+	GP2Volumes        []core.GP2Volume        `json:"gp2_volumes,omitempty"`
+	Errors            []core.AuditError       `json:"errors,omitempty"`
 	UnusedIPs         []core.UnusedResource   `json:"unused_ips,omitempty"`
 	FetchedAt         time.Time               `json:"fetched_at"`
 }
@@ -150,6 +152,8 @@ func (a *Activities) RunAudit(ctx context.Context, input AuditInput) (*AuditOutp
 		StoppedInstances:  report.StoppedInstances,
 		UntaggedResources: report.UntaggedResources,
 		UnusedVolumes:     report.UnusedVolumes,
+		GP2Volumes:        report.GP2Volumes,
+		Errors:            report.Errors,
 		UnusedIPs:         report.UnusedIPs,
 		FetchedAt:         time.Now(),
 	}, nil

@@ -42,6 +42,7 @@ var azureReader = []string{
 	"Microsoft.Resources/subscriptions/read", "Microsoft.Resources/subscriptions/resourceGroups/read",
 	"Microsoft.Management/managementGroups/read", "Microsoft.Management/managementGroups/descendants/read",
 	"Microsoft.Compute/virtualMachines/read", "Microsoft.Compute/virtualMachines/instanceView/read",
+	"Microsoft.Compute/disks/read", "Microsoft.Network/publicIPAddresses/read",
 }
 
 var azureWriter = []string{
@@ -54,7 +55,7 @@ var azureWriter = []string{
 var gcpReader = []string{
 	"billing.accounts.get", "billing.accounts.getSpendingInformation", "billing.budgets.get", "billing.budgets.list",
 	"billing.resourcebudgets.read", "resourcemanager.projects.get", "resourcemanager.projects.list",
-	"compute.instances.list", "compute.zones.list",
+	"compute.instances.list", "compute.zones.list", "compute.disks.list", "compute.addresses.list",
 }
 
 var gcpWriter = []string{

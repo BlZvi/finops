@@ -19,10 +19,12 @@ type allocationStub struct {
 	rows  []core.CostRow
 	err   error
 	calls int
+	from  time.Time
 }
 
-func (p *allocationStub) CollectAllocations(context.Context, string, time.Time, time.Time, core.AllocationKeys) ([]core.CostRow, error) {
+func (p *allocationStub) CollectAllocations(_ context.Context, _ string, from, _ time.Time, _ core.AllocationKeys) ([]core.CostRow, error) {
 	p.calls++
+	p.from = from
 	return p.rows, p.err
 }
 
@@ -77,14 +79,16 @@ func TestAllocationRoundTrip(t *testing.T) {
 		_, _, err := syncAccount(ctx, st, connect.Spec{Params: params}, core.Account{Cloud: core.CloudAWS, ID: id}, p, today.AddDate(0, 0, -days), today, Options{SlowInterval: time.Hour, ForceSlow: force})
 		return err
 	}
-	if err := sync(8, true); err != nil {
-		t.Fatal(err)
+	if _, _, err := syncAccount(ctx, st, connect.Spec{Params: params}, core.Account{Cloud: core.CloudAWS, ID: id}, p, today.AddDate(0, 0, -7), today, Options{InitialBillingDays: 30}); err != nil || !p.from.Equal(today.AddDate(0, 0, -30)) {
+		t.Fatal("incorrect first billing window", p.from, err)
 	}
 	p.rows = []core.CostRow{row(yesterday, "USD", 15), row(yesterday, "USD", 55), row(yesterday, "EUR", 30)}
-	for i := 0; i < 2; i++ {
-		if err := sync(7, true); err != nil {
-			t.Fatal(err)
-		}
+	p.rows[0].Service, p.rows[1].Service = "EC2", "S3"
+	if _, _, err := syncAccount(ctx, st, connect.Spec{Params: params}, core.Account{Cloud: core.CloudAWS, ID: id}, p, today.AddDate(0, 0, -7), today, Options{InitialBillingDays: 30}); err != nil || !p.from.Equal(today.AddDate(0, 0, -7)) {
+		t.Fatal("initial backfill repeated", p.from, err)
+	}
+	if err := sync(7, true); err != nil {
+		t.Fatal(err)
 	}
 	if err := sync(7, false); err != nil || p.calls != 3 {
 		t.Fatal("slow pass not gated", err, p.calls)
@@ -101,6 +105,9 @@ func TestAllocationRoundTrip(t *testing.T) {
 		t.Fatal(r)
 	}
 	usd, eur := r.Lines[0], r.Lines[1]
+	if usd.Services["EC2"] != 15 || usd.Services["S3"] != 55 {
+		t.Fatalf("service breakdown: %+v", usd.Services)
+	}
 	if usd.Actual != 70 || usd.Currency != "USD" || usd.First != first.Format(time.DateOnly) || *usd.Remaining != 20 || eur.Currency != "EUR" || *eur.Remaining != 270 {
 		t.Fatal(r)
 	}
@@ -109,11 +116,13 @@ func TestAllocationRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	h, err := allocation.LoadHistory(ctx, st, id, today, period)
-	if err != nil || len(h.Lines) != 2 || len(h.Sources) != 1 {
+	if err != nil || len(h.Lines) != 4 || len(h.Sources) != 1 {
 		t.Fatalf("history: %+v, err: %v", h, err)
 	}
 	if h.Lines[1].Currency != "USD" || h.Lines[1].Daily[first.Format(time.DateOnly)] != 99 ||
-		h.Lines[1].Daily[yesterday.Format(time.DateOnly)] != 70 || h.Lines[0].Daily[yesterday.Format(time.DateOnly)] != 30 {
+		h.Lines[2].Service != "EC2" || h.Lines[2].Daily[yesterday.Format(time.DateOnly)] != 15 ||
+		h.Lines[3].Service != "S3" || h.Lines[3].Daily[yesterday.Format(time.DateOnly)] != 55 ||
+		h.Lines[0].Daily[yesterday.Format(time.DateOnly)] != 30 {
 		t.Fatalf("history includes missing or double-counted amounts: %+v", h.Lines)
 	}
 	other, err := allocation.LoadHistory(ctx, st, id+"-other", today, period)

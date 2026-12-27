@@ -48,14 +48,20 @@ func (p *Provider) visitInstances(ctx context.Context, accountID string, visit f
 	it := c.AggregatedList(ctx, req)
 	for {
 		pair, err := it.Next()
+		if err != nil && err != iterator.Done {
+			return err
+		}
+		page, _ := it.Response.(*computepb.InstanceAggregatedList)
+		if incompleteList(page.GetWarning(), page.GetUnreachables()) || incompleteList(pair.Value.GetWarning(), nil) {
+			return fmt.Errorf("incomplete GCP instance list")
+		}
 		if err == iterator.Done {
 			return nil
 		}
-		if err != nil {
-			return err
-		}
-
-		for _, inst := range pair.Value.Instances {
+		for _, inst := range pair.Value.GetInstances() {
+			if inst.GetId() == 0 || inst.GetZone() == "" {
+				return fmt.Errorf("missing GCP instance ID or zone")
+			}
 			visit(inst)
 		}
 	}
@@ -138,8 +144,14 @@ func (p *Provider) RunAudit(ctx context.Context, accountID string, opts core.Aud
 		AccountID: accountID,
 	}
 
-	// Basic implementation: Check for stopped instances
-	// (Full audit would check disks, IPs, etc.)
+	if opts.CheckUnused {
+		if err := p.auditDisks(ctx, report); err != nil {
+			report.Errors = append(report.Errors, core.AuditError{Check: core.CheckVolumes, Message: err.Error()})
+		}
+		if err := p.auditIPs(ctx, report); err != nil {
+			report.Errors = append(report.Errors, core.AuditError{Check: core.CheckIPs, Message: err.Error()})
+		}
+	}
 
 	if opts.CheckStopped {
 		err := p.visitInstances(ctx, accountID, func(inst *computepb.Instance) {

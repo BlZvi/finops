@@ -45,7 +45,7 @@ func readRequest(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 
-var dimensions = []string{"cloud", "account", "owner", "project", "team", "environment", "cost_center", "state", "kind", "status", "id"}
+var dimensions = []string{"cloud", "account", "owner", "project", "team", "environment", "cost_center", "pipeline", "run_id", "stack", "state", "kind", "status", "id"}
 
 func inventoryParams(q url.Values) (string, float64, map[string]string, error) {
 	span := q.Get("range")

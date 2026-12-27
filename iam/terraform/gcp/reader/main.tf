@@ -14,6 +14,8 @@ locals {
     "resourcemanager.projects.get",
     "resourcemanager.projects.list",
     "compute.instances.list",
+    "compute.disks.list",
+    "compute.addresses.list",
     "compute.zones.list",
   ]
   job_project = var.job_project != "" ? var.job_project : var.project_id
@@ -85,9 +87,9 @@ resource "google_iam_workload_identity_pool_provider" "provider" {
   workload_identity_pool_id          = google_iam_workload_identity_pool.pool[0].workload_identity_pool_id
   workload_identity_pool_provider_id = "${var.wif_pool_id}-provider"
   attribute_mapping = var.wif_aws_account_id != "" ? {
-    "google.subject"        = "assertion.arn"
-    "attribute.aws_role"    = "assertion.arn.contains('assumed-role') ? assertion.arn.extract('{account_arn}assumed-role/') + 'assumed-role/' + assertion.arn.extract('assumed-role/{role_name}/') : assertion.arn"
-  } : {
+    "google.subject"     = "assertion.arn"
+    "attribute.aws_role" = "assertion.arn.contains('assumed-role') ? assertion.arn.extract('{account_arn}assumed-role/') + 'assumed-role/' + assertion.arn.extract('assumed-role/{role_name}/') : assertion.arn"
+    } : {
     "google.subject" = "assertion.sub"
   }
   dynamic "aws" {
@@ -110,7 +112,7 @@ resource "google_service_account_iam_member" "wif" {
   role               = "roles/iam.workloadIdentityUser"
   member = var.wif_aws_account_id != "" ? (
     "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.pool[0].name}/attribute.aws_role/${var.wif_member_attribute}"
-  ) : (
+    ) : (
     "principal://iam.googleapis.com/${google_iam_workload_identity_pool.pool[0].name}/subject/${var.wif_member_attribute}"
   )
 }

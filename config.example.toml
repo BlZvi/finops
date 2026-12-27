@@ -148,6 +148,16 @@ anomaly_min_impact = 100
 # bot_token = "env:SLACK_BOT_TOKEN"     # xoxb-...
 # app_token = "env:SLACK_APP_TOKEN"     # xapp-..., scope connections:write; leave out for the report only
 # report_schedule = "0 8 * * *"         # server time; prefix CRON_TZ=Europe/Berlin for another zone
+# team_id = "T0123456789"              # required with owner mappings or AI questions
+# owners = { "Maya Patel" = "U0123456789" } # exact owner tag to Slack member ID
+# owner_reminders = false              # opt in to scheduled owner DMs, see docs/slack.md
+# reminder_schedule = "15 * * * *"
+# reminder_lead = "72h"
+# inventory = "snapshot.json"          # optional fresh tag policy and resource notices
+# policy = "policy.json"               # optional JSON policy for this inventory
+# ai_questions = false                 # optional natural language cost questions
+# allow_ai_data_sharing = false        # permits sending questions and query results to [ai]
+# ai_users = ["U0123456789"]           # allowed members in the report channel
 
 [ai]
 provider = "openai"            # openai | anthropic | vertex_anthropic | vertex_gemini

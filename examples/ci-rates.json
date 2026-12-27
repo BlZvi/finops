@@ -1,0 +1,5 @@
+[
+  {"cloud":"aws","location":"us-east-1","kind":"VM","class":"m5.large","hourlyUSD":0.10,"source":"Illustration only, approved image assumed"},
+  {"cloud":"aws","location":"us-east-1","kind":"VM","class":"m5.xlarge","hourlyUSD":0.20,"source":"Illustration only, approved image assumed"},
+  {"cloud":"aws","location":"us-east-1","kind":"Disk","class":"gp3/3000-iops/125-MBps","hourlyUSD":0,"perGiBHourUSD":0.0001,"source":"Illustration only"}
+]

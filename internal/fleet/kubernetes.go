@@ -112,7 +112,7 @@ func Demo(now time.Time) Snapshot {
 	now = now.UTC().Truncate(time.Second)
 	s := Snapshot{AsOf: now, Source: "Illustrative multi-cloud inventory", Demo: true, PodAsOf: &now}
 	for i, c := range []string{"aws", "azure", "gcp"} {
-		account := []string{"example-aws", "example-azure", "example-gcp"}[i]
+		account := []string{"424200000004", "platform-dev", "sandbox-ml-01"}[i]
 		location := []string{"us-east-1", "eastus", "us-central1-a"}[i]
 		add := func(name, kind, state, class string, hourly float64, tags map[string]string) *Resource {
 			s.Resources = append(s.Resources, Resource{ID: c + "/" + account + "/" + name, Name: name, Cloud: c, Account: account, Location: location, State: state, Class: class, Kind: kind, Hourly: USD(hourly), PriceSource: "Example rate", Created: now.Add(-48 * time.Hour), Tags: tags, Defaults: map[string]string{"owner": "platform"}})
@@ -120,6 +120,8 @@ func Demo(now time.Time) Snapshot {
 		}
 		class := []string{"m5.large", "Standard_D2s_v5", "e2-standard-2"}[i]
 		add("build-"+c, "VM", "running", class, .12+float64(i)*.02, map[string]string{"Owner": "Alex Chen", "env": "dev", "ttl": []string{"24h", "3d", "5d"}[i], "project": "build", "on_expiry": "stop", "protected": "false", "team": "platform", "cost_center": "example"})
+		s.Resources[len(s.Resources)-1].Tags["pipeline"] = "checkout"
+		s.Resources[len(s.Resources)-1].Tags["build_id"] = "842"
 		add("cache-"+c, "Disk", "unattached", "standard", .03, map[string]string{"env": "test", "protected": "false"}).GiB = 128
 		add("worker-"+c, "VM", "running", class, .21, map[string]string{"created-by": "Maya Patel", "ttl": "infinite", "schedule": "business-hours", "project": "analytics", "environment": "sqa"})
 		node := add("node-"+c, "VM", "running", class, .37, map[string]string{"team": "platform", "protected": "true"})

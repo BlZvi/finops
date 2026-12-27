@@ -44,3 +44,15 @@ func TestOnlyCompletedChecksCanResolve(t *testing.T) {
 		}
 	}
 }
+
+func TestUnpricedAndMigrationFindings(t *testing.T) {
+	r := &core.AuditReport{UnusedIPs: []core.UnusedResource{{ID: "ip", Reason: "No IP configuration"}}, GP2Volumes: []core.GP2Volume{{ID: "v", MonthlySaving: new(2.25), Reason: "check peaks"}}}
+	got := findings(r)
+	if len(got) != 2 || got[0].MonthlySaving != nil || got[0].Confidence != core.Review || got[1].Confidence != core.Review || got[1].Kind != core.CheckGP2 || *got[1].MonthlySaving != 2.25 {
+		t.Fatal(got)
+	}
+	r.Errors = []core.AuditError{{Check: core.CheckGP2, Region: "a"}}
+	if checked(r)(core.CheckGP2, "a") || !checked(r)(core.CheckVolumes, "a") {
+		t.Fatal("migration failure should only block migration resolutions")
+	}
+}

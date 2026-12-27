@@ -204,6 +204,15 @@ func (p *Provider) readInventory(ctx context.Context, keys core.AllocationKeys, 
 				}
 			}
 			r.Anchor, _ = time.Parse(time.RFC3339, v.GetCreationTimestamp())
+			// Keep exceptional billing dimensions out of standard on-demand
+			// inventory keys even when another VM shares this machine type.
+			s := v.GetScheduling()
+			if s.GetPreemptible() || s.GetProvisioningModel() != "" && s.GetProvisioningModel() != "STANDARD" {
+				r.Class += "/non-standard"
+			}
+			if len(v.GetGuestAccelerators()) > 0 || len(s.GetNodeAffinities()) > 0 {
+				r.Class += "/accelerator-or-host"
+			}
 			record(info, r, extractZone(v.GetZone()), v.GetName(), fmt.Sprint(v.GetId()), v.GetLabels(), managed)
 		}
 	}); err != nil {
@@ -217,17 +226,30 @@ func (p *Provider) readInventory(ctx context.Context, keys core.AllocationKeys, 
 	it := disks.AggregatedList(ctx, &computepb.AggregatedListDisksRequest{Project: p.projectID})
 	for {
 		pair, err := it.Next()
+		if err != nil && err != iterator.Done {
+			return nil, fmt.Errorf("read disks: %w", err)
+		}
+		page, _ := it.Response.(*computepb.DiskAggregatedList)
+		if incompleteList(page.GetWarning(), page.GetUnreachables()) || incompleteList(pair.Value.GetWarning(), nil) {
+			return nil, fmt.Errorf("incomplete GCP disk list")
+		}
 		if err == iterator.Done {
 			return rates, nil
 		}
-		if err != nil {
-			return nil, fmt.Errorf("read disks: %w", err)
-		}
 		for _, d := range pair.Value.GetDisks() {
+			if d.GetId() == 0 || d.GetZone()+d.GetRegion() == "" || d.GetStatus() == "" {
+				return nil, fmt.Errorf("missing GCP disk identity, location or state")
+			}
 			r := info.disk(d)
+			if d.GetStatus() != "READY" && r.State == "unattached" {
+				r.State = "unknown"
+			}
 			rates = append(rates, r)
 			if record != nil {
 				r.Anchor, _ = time.Parse(time.RFC3339, d.GetCreationTimestamp())
+				if d.GetStoragePool() != "" {
+					r.Class += "/pool"
+				}
 				record(info, r, extractZone(d.GetZone()+d.GetRegion()), d.GetName(), fmt.Sprint(d.GetId()), d.GetLabels(), d.GetLabels()["goog-gke-volume"] != "")
 			}
 		}

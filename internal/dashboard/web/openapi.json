@@ -11,6 +11,26 @@
     }
   ],
   "paths": {
+    "/insights": {
+      "get": {
+        "summary": "Compare inventory snapshots, billing, usage, tag policy and savings",
+        "description": "Access is scoped server-side when viewers are configured. Snapshot differences use daily USD. Billing comparisons preserve currency. Price reconciliation only includes complete matched account-days.",
+        "parameters": [
+          {"name":"cloud","in":"query","schema":{"type":"string"}},
+          {"name":"account","in":"query","schema":{"type":"string"}},
+          {"name":"window","in":"query","schema":{"type":"string","enum":["7d","30d","90d"]}},
+          {"name":"through","in":"query","schema":{"type":"string","format":"date"}},
+          {"name":"range","in":"query","schema":{"type":"string","default":"1mo"}},
+          {"name":"usageDays","in":"query","schema":{"type":"integer","minimum":7,"maximum":30}},
+          {"name":"compare","in":"query","description":"Index of the earlier snapshot in observations","schema":{"type":"integer","minimum":0}}
+        ],
+        "responses": {
+          "200":{"description":"Analysis using the available sources. Check billingError before reporting billing totals.","content":{"application/json":{"schema":{"type":"object","properties":{"observations":{"type":"array","items":{"type":"object"}},"changes":{"type":"array","items":{"type":"object"}},"drivers":{"type":"array","items":{"type":"object"}},"governance":{"type":"object"},"usage":{"type":"array","items":{"type":"object"}},"savings":{"type":"array","items":{"type":"object"}},"reconciliation":{"type":"array","items":{"type":"object"}},"commitments":{"type":"object","nullable":true}}}}}},
+          "400":{"description":"Invalid filters"},
+          "401":{"description":"Sign in required for this dashboard"}
+        }
+      }
+    },
     "/allocations": {
       "get": {
         "summary": "Seven-day cost to expiry",
@@ -278,6 +298,9 @@
           {
             "$ref": "#/components/parameters/cost_center"
           },
+          {"$ref":"#/components/parameters/stack"},
+          {"$ref":"#/components/parameters/pipeline"},
+          {"$ref":"#/components/parameters/run_id"},
           {
             "$ref": "#/components/parameters/state"
           },
@@ -394,6 +417,9 @@
           {
             "$ref": "#/components/parameters/cost_center"
           },
+          {"$ref":"#/components/parameters/stack"},
+          {"$ref":"#/components/parameters/pipeline"},
+          {"$ref":"#/components/parameters/run_id"},
           {
             "$ref": "#/components/parameters/state"
           },
@@ -462,6 +488,9 @@
           {
             "$ref": "#/components/parameters/cost_center"
           },
+          {"$ref":"#/components/parameters/stack"},
+          {"$ref":"#/components/parameters/pipeline"},
+          {"$ref":"#/components/parameters/run_id"},
           {
             "$ref": "#/components/parameters/state"
           },
@@ -533,6 +562,9 @@
           {
             "$ref": "#/components/parameters/cost_center"
           },
+          {"$ref":"#/components/parameters/stack"},
+          {"$ref":"#/components/parameters/pipeline"},
+          {"$ref":"#/components/parameters/run_id"},
           {
             "$ref": "#/components/parameters/state"
           },
@@ -618,6 +650,9 @@
           {
             "$ref": "#/components/parameters/cost_center"
           },
+          {"$ref":"#/components/parameters/stack"},
+          {"$ref":"#/components/parameters/pipeline"},
+          {"$ref":"#/components/parameters/run_id"},
           {
             "$ref": "#/components/parameters/state"
           },
@@ -686,6 +721,9 @@
           {
             "$ref": "#/components/parameters/cost_center"
           },
+          {"$ref":"#/components/parameters/stack"},
+          {"$ref":"#/components/parameters/pipeline"},
+          {"$ref":"#/components/parameters/run_id"},
           {
             "$ref": "#/components/parameters/state"
           },
@@ -977,6 +1015,9 @@
           "type": "string"
         }
       },
+      "stack": {"in":"query","name":"stack","schema":{"type":"string"}},
+      "pipeline": {"in":"query","name":"pipeline","schema":{"type":"string"}},
+      "run_id": {"in":"query","name":"run_id","schema":{"type":"string"}},
       "cost_center": {
         "in": "query",
         "name": "cost_center",

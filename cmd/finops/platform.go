@@ -26,6 +26,7 @@ import (
 	"github.com/BlZvi/finops-dashboard/internal/dashboard"
 	"github.com/BlZvi/finops-dashboard/internal/iam"
 	"github.com/BlZvi/finops-dashboard/internal/notify"
+	"github.com/BlZvi/finops-dashboard/internal/pilot"
 	awsprov "github.com/BlZvi/finops-dashboard/internal/providers/aws"
 	"github.com/BlZvi/finops-dashboard/internal/rules"
 	"github.com/BlZvi/finops-dashboard/internal/secrets"
@@ -64,17 +65,13 @@ func loadPlatformConfig() (*config.Config, error) {
 }
 
 func sigContext() (context.Context, context.CancelFunc) {
-	ctx, cancel := context.WithCancel(context.Background())
-	ch := make(chan os.Signal, 1)
-	signal.Notify(ch, syscall.SIGINT, syscall.SIGTERM)
-	go func() { <-ch; cancel() }()
-	return ctx, cancel
+	return signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 }
 
 func openStore(ctx context.Context) (*store.Store, error) { return store.Open(ctx) }
 
 func platformCommands() []*cobra.Command {
-	return []*cobra.Command{dbCmd(), keyCmd(), connectionsCmd(), syncCmd(), serveCmd(), dashboardCmd(), digestCmd(), estimateCmd(), inventoryCmd(), lifecycleCmd(), savingsCmd(), rulesCmd(), notifyCmd(), slackCmd(), aiCmd(), iamCmd()}
+	return []*cobra.Command{dbCmd(), keyCmd(), connectionsCmd(), syncCmd(), serveCmd(), dashboardCmd(), digestCmd(), estimateCmd(), inventoryCmd(), lifecycleCmd(), savingsCmd(), rulesCmd(), notifyCmd(), slackCmd(), aiCmd(), iamCmd(), metricsCmd(), pricesCmd(), commitmentsCmd(), ciCmd(), pilotCmd()}
 }
 
 func dbCmd() *cobra.Command {
@@ -396,10 +393,11 @@ func printSyncRuns(ctx context.Context, st *store.Store) error {
 
 func serveCmd() *cobra.Command {
 	var addr, worker, inventoryPath string
+	var monitoring monitorOptions
 	var showDashboard, loadAllocations bool
 	c := &cobra.Command{Use: "serve", Short: "Run scheduled sync, rule reconciliation and report exports (--worker: sync only)", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
-		if inventoryPath != "" && !showDashboard {
-			return errors.New("--inventory requires --dashboard")
+		if (inventoryPath != "" || monitoring != (monitorOptions{})) && !showDashboard {
+			return errors.New("dashboard inputs require --dashboard")
 		}
 		snapshot, err := loadSnapshot(inventoryPath)
 		if err != nil {
@@ -408,6 +406,19 @@ func serveCmd() *cobra.Command {
 		cfg, err := loadPlatformConfig()
 		if err != nil {
 			return err
+		}
+		var plan *pilot.Plan
+		if loadAllocations {
+			plan, err = managedPlan(cfg, worker)
+			if err != nil {
+				return err
+			}
+			if plan.HasInventory() {
+				if inventoryPath != "" || monitoring.directory != "" {
+					return errors.New("choose managed inventory or a file-based dashboard inventory")
+				}
+				monitoring.managed = plan
+			}
 		}
 		ctx, cancel := sigContext()
 		defer cancel()
@@ -421,12 +432,11 @@ func serveCmd() *cobra.Command {
 			return fmt.Errorf("migrate: %w", err)
 		}
 		if loadAllocations {
-			rows, err := connect.ManagedAllocations(worker, cfg.Connections)
-			if err != nil {
+			if err := st.ApplyAllocations(ctx, worker, plan.Connections); err != nil {
 				return err
 			}
-			if err := st.ApplyAllocations(ctx, worker, rows); err != nil {
-				return err
+			if err := plan.Restore(ctx, st); err != nil {
+				return fmt.Errorf("restore inventory: %w", err)
 			}
 		}
 		n := loadNotifier(ctx, st)
@@ -438,6 +448,9 @@ func serveCmd() *cobra.Command {
 			opts := collectorOptions(cfg, n)
 			opts.Days = 0
 			opts.Worker = worker
+			if loadAllocations {
+				opts.InitialBillingDays = cfg.InitialBillingDays
+			}
 			if err := collector.Run(ctx, st, opts); err != nil {
 				log.Printf("sync: %v", err)
 			}
@@ -452,6 +465,18 @@ func serveCmd() *cobra.Command {
 		cr := cron.New()
 		if _, err := cr.AddFunc(cfg.SyncSchedule, cycle); err != nil {
 			return fmt.Errorf("sync_schedule %q: %w", cfg.SyncSchedule, err)
+		}
+		refreshInventory := func() {
+			rc, stop := context.WithTimeout(ctx, 30*time.Minute)
+			defer stop()
+			if err := plan.RunInventory(rc, st); err != nil {
+				log.Printf("inventory refresh failed, retaining previous complete snapshot: %v", err)
+			}
+		}
+		if plan.HasInventory() {
+			if _, err := cr.AddFunc(cfg.SyncSchedule, refreshInventory); err != nil {
+				return err
+			}
 		}
 		if worker == "" {
 			if err := eng.ScheduleReports(ctx, cr); err != nil {
@@ -471,6 +496,21 @@ func serveCmd() *cobra.Command {
 				}
 			}); err != nil {
 				return fmt.Errorf("slack_bot.report_schedule %q: %w", cfg.SlackBot.ReportSchedule, err)
+			}
+			if cfg.SlackBot.OwnerReminders {
+				if _, err := cr.AddFunc(cfg.SlackBot.ReminderSchedule, func() {
+					rc, stop := context.WithTimeout(ctx, 10*time.Minute)
+					defer stop()
+					notices, err := ownerReminders(rc, st, bot.Route, cfg.SlackBot.Inventory, cfg.SlackBot.Policy, plan)
+					if err != nil {
+						log.Printf("slack: prepare owner notices: %v", err)
+					}
+					if _, err := bot.SendReminders(rc, notices); err != nil {
+						log.Printf("slack: owner notices: %v", err)
+					}
+				}); err != nil {
+					return fmt.Errorf("slack_bot.reminder_schedule %q: %w", cfg.SlackBot.ReminderSchedule, err)
+				}
 			}
 			if cfg.SlackBot.AppToken != "" {
 				go func() {
@@ -509,8 +549,18 @@ func serveCmd() *cobra.Command {
 		go func() { time.Sleep(2 * time.Minute); staleCheck() }() // after the first sync cycle had a chance to run
 
 		mux := http.NewServeMux()
+		if plan != nil {
+			mux.HandleFunc("GET /readyz", readiness(plan, st, staleAfter, monitoring.viewers != ""))
+		}
 		if showDashboard {
-			mux.Handle("/", inventoryDashboard(st, worker, snapshot))
+			if !cmd.Flags().Changed("addr") {
+				addr = "127.0.0.1:8080"
+			}
+			ui, err := monitoring.database(addr, st, worker, snapshot, false)
+			if err != nil {
+				return err
+			}
+			mux.Handle("/", ui)
 		}
 		// 200 when the DB answers and no enabled read connection is stale; 503 otherwise.
 		mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -549,13 +599,13 @@ func serveCmd() *cobra.Command {
 					}
 				}
 			}
+			if monitoring.viewers != "" {
+				out = map[string]any{"healthy": code == http.StatusOK}
+			}
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(code)
 			_ = json.NewEncoder(w).Encode(out)
 		})
-		if showDashboard && !cmd.Flags().Changed("addr") {
-			addr = "127.0.0.1:8080"
-		}
 		srv := &http.Server{Addr: addr, Handler: dashboard.GuardHost(mux), ReadHeaderTimeout: 10 * time.Second}
 		go func() {
 			<-ctx.Done()
@@ -565,6 +615,9 @@ func serveCmd() *cobra.Command {
 		}()
 		// first cycle at startup so a fresh deployment has data
 		go cycle()
+		if plan.HasInventory() {
+			go refreshInventory()
+		}
 		role := "default instance"
 		if worker != "" {
 			role = "worker " + worker
@@ -578,6 +631,7 @@ func serveCmd() *cobra.Command {
 	c.Flags().StringVar(&addr, "addr", ":8080", "HTTP address")
 	c.Flags().BoolVar(&showDashboard, "dashboard", false, "also serve the read-only allocation UI (protect with IAM or bind to loopback)")
 	c.Flags().StringVar(&inventoryPath, "inventory", "", "inventory snapshot for this dashboard, loaded at startup")
+	monitoring.flags(c)
 	c.Flags().BoolVar(&loadAllocations, "load-allocations", false, "reconcile this named worker's keyless readers from --config-file on startup")
 	c.Flags().StringVar(&worker, "worker", "", "run as a sync-only worker for connections pinned to NAME")
 	return c
@@ -766,6 +820,21 @@ func slackViaNotify(ctx context.Context, channel string, ev notify.Event) error 
 
 // ---- ai
 
+func newAIModel(ctx context.Context, cfg config.AIConfig, model string) (ai.Model, error) {
+	switch cfg.Provider {
+	case "openai":
+		return ai.NewOpenAI(cfg.BaseURL, model, os.Getenv("OPENAI_API_KEY")), nil
+	case "anthropic":
+		return ai.NewAnthropic(model, os.Getenv("ANTHROPIC_API_KEY")), nil
+	case "vertex_anthropic":
+		return ai.NewAnthropicVertex(ctx, cfg.Location, cfg.Project, model)
+	case "vertex_gemini":
+		return ai.NewGeminiVertex(ctx, cfg.Location, cfg.Project, model)
+	default:
+		return nil, fmt.Errorf("ai.provider must be openai, anthropic, vertex_anthropic or vertex_gemini, got %q", cfg.Provider)
+	}
+}
+
 func aiCmd() *cobra.Command {
 	c := &cobra.Command{Use: "ai", Short: "AI cost research"}
 	var notifyCh, model string
@@ -785,26 +854,9 @@ func aiCmd() *cobra.Command {
 		}
 		ctx, cancel := sigContext()
 		defer cancel()
-		var m ai.Model
-		switch cfg.AI.Provider {
-		case "openai":
-			m = ai.NewOpenAI(cfg.AI.BaseURL, model, os.Getenv("OPENAI_API_KEY"))
-		case "anthropic":
-			m = ai.NewAnthropic(model, os.Getenv("ANTHROPIC_API_KEY"))
-		case "vertex_anthropic":
-			vm, err := ai.NewAnthropicVertex(ctx, cfg.AI.Location, cfg.AI.Project, model)
-			if err != nil {
-				return err
-			}
-			m = vm
-		case "vertex_gemini":
-			vm, err := ai.NewGeminiVertex(ctx, cfg.AI.Location, cfg.AI.Project, model)
-			if err != nil {
-				return err
-			}
-			m = vm
-		default:
-			return fmt.Errorf("ai.provider must be openai, anthropic, vertex_anthropic or vertex_gemini, got %q", cfg.AI.Provider)
+		m, err := newAIModel(ctx, cfg.AI, model)
+		if err != nil {
+			return err
 		}
 		ro, err := store.OpenEnv(ctx, store.AIDatabaseURLEnv)
 		if err != nil {

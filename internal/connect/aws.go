@@ -165,6 +165,12 @@ func buildAWS(ctx context.Context, s Spec, resolve Resolver) (*Result, error) {
 		if err != nil {
 			return nil, fmt.Errorf("connection %s: %w", s.Name, err)
 		}
+		if s.Method == "gcp_federation" {
+			arn := strings.SplitN(s.param("role_arn"), ":", 6)
+			if len(arn) != 6 || len(accts) != 1 || accts[0].ID != arn[4] {
+				return nil, fmt.Errorf("connection %s: caller does not match requested AWS account", s.Name)
+			}
+		}
 		for _, a := range accts {
 			a.Name = s.Name
 			res.Providers[a.ID] = p

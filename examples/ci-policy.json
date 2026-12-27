@@ -1,0 +1,5 @@
+{
+  "required": ["owner", "project", "ttl", "pipeline", "run_id"],
+  "maxTTLHours": 8,
+  "allowInherited": false
+}

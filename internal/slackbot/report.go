@@ -172,8 +172,11 @@ func forecast(d Data, filter string, limit int) string {
 		}
 		switch e.Status {
 		case "expired":
-			t.overdue += l.daily
-			overdue = append(overdue, l)
+			// A recent average can consist entirely of pre-expiry charges.
+			if l.AfterExpiry > 0 {
+				t.overdue += l.daily
+				overdue = append(overdue, l)
+			}
 		case "active":
 			ending = append(ending, l)
 		case "missing", "invalid":

@@ -165,7 +165,7 @@ func PrintAuditReport(report *core.AuditReport, accountName string) {
 
 	// Unused volumes
 	if len(report.UnusedVolumes) > 0 {
-		pterm.Warning.Println(fmt.Sprintf("Found %d unused EBS volumes", len(report.UnusedVolumes)))
+		pterm.Warning.Println(fmt.Sprintf("Found %d unattached disks", len(report.UnusedVolumes)))
 
 		tableData := pterm.TableData{
 			{"Volume ID", "Region", "Reason"},
@@ -179,13 +179,16 @@ func PrintAuditReport(report *core.AuditReport, accountName string) {
 		}
 		_ = pterm.DefaultTable.WithHasHeader().WithData(tableData).Render()
 		pterm.Println()
-	} else {
-		pterm.Success.Println("No unused EBS volumes found")
+	} else if !report.Failed(core.CheckVolumes) {
+		pterm.Success.Println("No unattached disks found")
+	}
+	for _, v := range report.GP2Volumes {
+		pterm.Warning.Println(fmt.Sprintf("%s (%s) - %s", v.ID, v.Region, v.Reason))
 	}
 
 	// Unused EIPs
 	if len(report.UnusedIPs) > 0 {
-		pterm.Warning.Println(fmt.Sprintf("Found %d unused Elastic IPs", len(report.UnusedIPs)))
+		pterm.Warning.Println(fmt.Sprintf("Found %d unassociated public IPs", len(report.UnusedIPs)))
 
 		tableData := pterm.TableData{
 			{"Allocation ID", "Region", "Reason"},
@@ -199,8 +202,8 @@ func PrintAuditReport(report *core.AuditReport, accountName string) {
 		}
 		_ = pterm.DefaultTable.WithHasHeader().WithData(tableData).Render()
 		pterm.Println()
-	} else {
-		pterm.Success.Println("No unused Elastic IPs found")
+	} else if !report.Failed(core.CheckIPs) {
+		pterm.Success.Println("No unassociated public IPs found")
 	}
 
 	// Idle NAT Gateways

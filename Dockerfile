@@ -12,7 +12,7 @@ COPY . .
 
 # Build
 ARG VERSION=dev
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags "-s -w -X main.Version=${VERSION}" -o /finops ./cmd/finops
+RUN CGO_ENABLED=0 GOOS=linux go build -mod=readonly -trimpath -ldflags "-s -w -X main.Version=${VERSION}" -o /finops ./cmd/finops
 
 # Runtime stage
 FROM alpine:3.25

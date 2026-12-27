@@ -1,0 +1,78 @@
+# One dashboard and billing worker on a VM with the approved Google identity.
+# See docs/deployment.md. Each environment needs a distinct Compose project.
+name: finops-production
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: finops
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/admin_password
+    secrets: [admin_password, app_password]
+    volumes:
+      - data:/var/lib/postgresql/data
+      - type: bind
+        source: ./postgres/production.sql
+        target: /docker-entrypoint-initdb.d/10-finops.sql
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [database]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "finops"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    stop_grace_period: 1m
+
+  finops:
+    image: ${FINOPS_IMAGE:?Set FINOPS_IMAGE to the approved release image or use --env-file deploy/production.env}
+    platform: linux/amd64
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      FINOPS_DATABASE_URL: postgres://finops@postgres:5432/finops?sslmode=disable&pool_max_conns=8
+      FINOPS_DATABASE_PASSWORD_FILE: /run/secrets/app_password
+    secrets: [app_password]
+    command: ["serve", "--dashboard", "--addr=:8080", "--worker", "billing", "--load-allocations", "--config-file", "/etc/finops/config.toml"]
+    volumes:
+      - type: bind
+        source: ${FINOPS_PRODUCTION_DIR:-./production}/config.toml
+        target: /etc/finops/config.toml
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [default, database]
+    ports:
+      - "127.0.0.1:${FINOPS_PORT:-8080}:8080"
+    # A missing export should be reported by /readyz while the UI stays usable.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 1m
+    stop_grace_period: 45s
+
+secrets:
+  admin_password:
+    file: ${FINOPS_PRODUCTION_DIR:-./production}/admin-password
+  app_password:
+    file: ${FINOPS_PRODUCTION_DIR:-./production}/app-password
+
+networks:
+  database:
+    internal: true
+
+volumes:
+  data: {}

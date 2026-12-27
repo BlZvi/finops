@@ -13,7 +13,7 @@ import (
 
 // backlogChecks are the audit checks whose findings enter the savings backlog. ECS services with
 // missing tasks are an outage rather than a saving, and tags are covered by the ownership views.
-var backlogChecks = []string{core.CheckVMs, core.CheckVolumes, core.CheckIPs, core.CheckNAT, core.CheckSnapshots, core.CheckDatabases}
+var backlogChecks = []string{core.CheckVMs, core.CheckVolumes, core.CheckGP2, core.CheckIPs, core.CheckNAT, core.CheckSnapshots, core.CheckDatabases}
 
 // syncSavings audits one account and updates its backlog. The audit makes free, read-only calls.
 func syncSavings(ctx context.Context, st *store.Store, spec connect.Spec, a core.Account, prov core.CloudProvider) error {
@@ -64,11 +64,26 @@ func findings(r *core.AuditReport) []core.Finding {
 		out = append(out, core.Finding{Kind: kind, Region: region, ResourceID: id, Name: name, MonthlySaving: saving,
 			Owner: fleet.Resolve(fleet.Resource{Tags: tags}).Tags["owner"], Confidence: confidence, Detail: detail})
 	}
+	unused := func(kind string, v core.UnusedResource, detail string) {
+		var saving *float64
+		confidence := core.Review
+		if v.MonthlyCost > 0 {
+			saving = &v.MonthlyCost
+			confidence = core.Likely
+		}
+		if v.Reason != "" {
+			detail = v.Reason + ". " + detail
+		}
+		add(kind, v.Region, v.ID, v.Name, v.Tags, saving, confidence, detail)
+	}
 	for _, v := range r.UnusedVolumes {
-		add(core.CheckVolumes, v.Region, v.ID, v.Name, v.Tags, &v.MonthlyCost, core.Likely, fmt.Sprintf("Unattached %d GB volume", v.SizeGB))
+		unused(core.CheckVolumes, v, fmt.Sprintf("Unattached %d GiB disk. Confirm retention and backups with its owner before removal", v.SizeGB))
 	}
 	for _, v := range r.UnusedIPs {
-		add(core.CheckIPs, v.Region, v.ID, v.Name, v.Tags, &v.MonthlyCost, core.Likely, "Public IP address in use by nothing")
+		unused(core.CheckIPs, v, "Check DNS, allowlists and failover plans before releasing this public IP")
+	}
+	for _, v := range r.GP2Volumes {
+		add(core.CheckGP2, v.Region, v.ID, v.Name, v.Tags, v.MonthlySaving, core.Review, v.Reason)
 	}
 	for _, n := range r.IdleNATGateways {
 		add(core.CheckNAT, n.Region, n.ID, n.Tags["Name"], n.Tags, &n.PotentialSavings, core.Review, "NAT gateway; check its traffic, this audit does not")

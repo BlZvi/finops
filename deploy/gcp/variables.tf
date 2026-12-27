@@ -68,6 +68,26 @@ variable "azure_subscriptions" {
   default     = {}
 }
 
+variable "initial_billing_days" {
+  description = "First successful sync per new billing source. Larger windows can increase provider API charges."
+  type        = number
+  default     = 7
+  validation {
+    condition     = var.initial_billing_days >= 7 && var.initial_billing_days <= 365 && floor(var.initial_billing_days) == var.initial_billing_days
+    error_message = "Select 7 to 365 complete days for the initial billing window."
+  }
+}
+
+variable "allocation_services" {
+  description = "Clouds with service-level allocation enabled. AWS may make additional billed Cost Explorer requests."
+  type        = set(string)
+  default     = []
+  validation {
+    condition     = alltrue([for c in var.allocation_services : contains(["aws", "azure"], c)])
+    error_message = "Use aws or azure. GCP already groups allocation by service."
+  }
+}
+
 variable "tag_keys" {
   type    = object({ owner = string, project = string, ttl = string })
   default = { owner = "owner", project = "project", ttl = "ttl" }
@@ -96,14 +116,31 @@ variable "master_key_secret" {
 variable "slack" {
   description = "Optional Slack bot: daily report and answers in one channel. The tokens stay in existing Secret Manager secrets."
   type = object({
-    channel          = string
-    report_schedule  = optional(string, "0 8 * * *")
-    bot_token_secret = object({ id = string, version = number })
-    app_token_secret = object({ id = string, version = number })
+    channel             = string
+    report_schedule     = optional(string, "0 8 * * *")
+    team_id             = optional(string, "")
+    owners              = optional(map(string), {})
+    owner_reminders     = optional(bool, false)
+    inventory_reminders = optional(bool, false)
+    reminder_lead       = optional(string, "72h")
+    reminder_schedule   = optional(string, "15 * * * *")
+    bot_token_secret    = object({ id = string, version = number })
+    app_token_secret    = object({ id = string, version = number })
   })
   default = null
   validation {
     condition     = var.slack == null || can(regex("^[CG][A-Z0-9]{6,}$", var.slack.channel))
     error_message = "Use the channel ID, such as C0123456789, not its name."
+  }
+  validation {
+    condition = var.slack == null ? true : (
+      (length(var.slack.owners) == 0 ? !var.slack.owner_reminders : can(regex("^T[A-Z0-9]{6,}$", var.slack.team_id))) &&
+      alltrue([for owner, id in var.slack.owners : trimspace(owner) != "" && can(regex("^[UW][A-Z0-9]{6,}$", id))])
+    )
+    error_message = "Owner reminders require a workspace team_id and a nonempty map from owner tags to Slack user IDs."
+  }
+  validation {
+    condition     = var.slack == null ? true : !var.slack.inventory_reminders || (var.slack.owner_reminders && local.inventory_enabled)
+    error_message = "Inventory reminders require both managed inventory and owner reminders."
   }
 }
