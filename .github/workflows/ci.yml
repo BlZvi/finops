@@ -21,6 +21,9 @@ jobs:
         with:
           go-version-file: go.mod
 
+      - name: Check Go dependency notices for all release targets
+        run: python3 scripts/notices.py --check
+
       - name: Build
         run: go build -v ./...
 
@@ -98,8 +101,12 @@ jobs:
 
       - name: Image runs
         run: |
+          set -euo pipefail
+          for file in LICENSE SECURITY.md THIRD_PARTY_NOTICES.txt; do
+            docker run --rm --network none --entrypoint cat "$FINOPS_IMAGE" "/usr/share/doc/finops/$file" | cmp "$file" -
+          done
           docker run --rm --network none "$FINOPS_IMAGE" version
-          docker run --rm --network none "$FINOPS_IMAGE" iam render --cloud aws --mode read | grep -q ce:GetCostAndUsage
+          docker run --rm --network none "$FINOPS_IMAGE" iam render --cloud aws --mode read | grep ce:GetCostAndUsage >/dev/null
           docker run --rm --network none -v "$PWD/examples:/examples:ro" "$FINOPS_IMAGE" pilot check -C /examples/pilot.toml
 
       - name: Test the production dashboard with a disposable database and no cloud access
@@ -128,7 +135,12 @@ jobs:
 
       - name: Save the tested image and deployment files
         if: github.event_name == 'push'
-        run: python3 scripts/package_deploy.py "$FINOPS_IMAGE"
+        run: |
+          set -euo pipefail
+          python3 scripts/package_deploy.py "$FINOPS_IMAGE"
+          for file in LICENSE SECURITY.md THIRD_PARTY_NOTICES.txt; do
+            tar -xOzf output/release/finops-deploy-*.tar.gz "$file" | cmp "$file" -
+          done
 
       - name: Retain the deployment kit
         if: github.event_name == 'push'
@@ -193,8 +205,13 @@ jobs:
       - name: Check the six archives
         working-directory: dist
         run: |
+          set -euo pipefail
           test "$(find . -maxdepth 1 -type f \( -name '*.zip' -o -name '*.tar.gz' \) | wc -l)" -eq 6
           sha256sum -c checksums.txt
+          for file in LICENSE SECURITY.md THIRD_PARTY_NOTICES.txt; do
+            for archive in *.tar.gz; do tar -xOzf "$archive" "$file" | cmp "../$file" -; done
+            for archive in *.zip; do unzip -p "$archive" "$file" | cmp "../$file" -; done
+          done
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

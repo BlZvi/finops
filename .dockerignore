@@ -2,6 +2,9 @@
 **
 !go.mod
 !go.sum
+!LICENSE
+!SECURITY.md
+!THIRD_PARTY_NOTICES.txt
 !config.example.toml
 !examples/
 !examples/allocation.toml

@@ -24,6 +24,7 @@ WORKDIR /app
 
 # Copy binary
 COPY --from=builder /finops /usr/local/bin/finops
+COPY LICENSE SECURITY.md THIRD_PARTY_NOTICES.txt /usr/share/doc/finops/
 
 # Create non-root user
 RUN addgroup -g 1000 finops && \

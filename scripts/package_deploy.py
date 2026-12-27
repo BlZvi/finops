@@ -16,6 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # provider caches, Terraform state or customer configuration.
 FILES = [
     "LICENSE",
+    "SECURITY.md",
+    "THIRD_PARTY_NOTICES.txt",
     "deploy/docker-compose.production.yml",
     "deploy/postgres/production.sql",
     "deploy/prepare-production.sh",

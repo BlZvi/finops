@@ -205,9 +205,13 @@ make build
 
 ### Using Go Install
 
+From a checkout of the dashboard version you want, run
+
 ```bash
-go install github.com/BlZvi/finops-dashboard/cmd/finops@latest
+go install ./cmd/finops
 ```
+
+The original `v1.0.0` tag predates the dashboard. For a published version, use the CLI archive that matches your platform on the [releases page](https://github.com/BlZvi/finops-dashboard/releases).
 
 ## 📖 Usage
 
@@ -655,6 +659,14 @@ make build-all
 
 </details>
 
+## Contributing
+
+Use the [demo](#try-it-locally) to reproduce a problem without cloud credentials. For a bug report, include your version, the steps you took and what you expected. Use sample data in examples, logs and screenshots.
+
+For a pull request, keep the change focused, add a test when behavior changes and run `go test ./...`. If Go dependencies change, run `python3 scripts/notices.py` and include the updated notices.
+
+Report security issues [privately](SECURITY.md).
+
 ## License
 
-MIT License - see [LICENSE](LICENSE) for details.
+FinOps Dashboard uses the [MIT license](LICENSE). The [third-party notices](THIRD_PARTY_NOTICES.txt) cover the Go components in the CLI and dashboard.
