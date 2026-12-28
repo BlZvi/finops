@@ -7,10 +7,10 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/BlZvi/finops-dashboard/internal/allocation"
-	"github.com/BlZvi/finops-dashboard/internal/commitments"
-	"github.com/BlZvi/finops-dashboard/internal/fleet"
-	"github.com/BlZvi/finops-dashboard/internal/insights"
+	"github.com/BlZvi/finops/internal/allocation"
+	"github.com/BlZvi/finops/internal/commitments"
+	"github.com/BlZvi/finops/internal/fleet"
+	"github.com/BlZvi/finops/internal/insights"
 )
 
 type Data struct {

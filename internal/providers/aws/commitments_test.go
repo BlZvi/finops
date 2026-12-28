@@ -13,7 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/costexplorer/types"
 
-	"github.com/BlZvi/finops-dashboard/internal/core"
+	"github.com/BlZvi/finops/internal/core"
 )
 
 func TestCommitmentScopedCoverageAndPagination(t *testing.T) {

@@ -14,7 +14,7 @@ import (
 	"github.com/slack-go/slack/slackevents"
 	"github.com/slack-go/slack/socketmode"
 
-	"github.com/BlZvi/finops-dashboard/internal/store"
+	"github.com/BlZvi/finops/internal/store"
 )
 
 // Bot posts the report to one channel and answers mentions there, and only there: whoever may

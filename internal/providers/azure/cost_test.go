@@ -14,7 +14,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 
-	"github.com/BlZvi/finops-dashboard/internal/core"
+	"github.com/BlZvi/finops/internal/core"
 )
 
 type fakeCred struct{}

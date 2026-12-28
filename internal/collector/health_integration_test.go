@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BlZvi/finops-dashboard/internal/notify"
-	"github.com/BlZvi/finops-dashboard/internal/store"
+	"github.com/BlZvi/finops/internal/notify"
+	"github.com/BlZvi/finops/internal/store"
 )
 
 func TestStaleAlertFiresOnceAndRecovers(t *testing.T) {

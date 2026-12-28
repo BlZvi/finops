@@ -3,8 +3,8 @@ package connect
 import (
 	"fmt"
 
-	"github.com/BlZvi/finops-dashboard/internal/core"
-	"github.com/BlZvi/finops-dashboard/internal/store"
+	"github.com/BlZvi/finops/internal/core"
+	"github.com/BlZvi/finops/internal/store"
 )
 
 // ManagedAllocations validates the entire Cloud Run configuration offline.

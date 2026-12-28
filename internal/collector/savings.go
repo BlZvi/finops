@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/BlZvi/finops-dashboard/internal/connect"
-	"github.com/BlZvi/finops-dashboard/internal/core"
-	"github.com/BlZvi/finops-dashboard/internal/fleet"
-	"github.com/BlZvi/finops-dashboard/internal/store"
+	"github.com/BlZvi/finops/internal/connect"
+	"github.com/BlZvi/finops/internal/core"
+	"github.com/BlZvi/finops/internal/fleet"
+	"github.com/BlZvi/finops/internal/store"
 )
 
 // backlogChecks are the audit checks whose findings enter the savings backlog. ECS services with

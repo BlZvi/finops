@@ -11,11 +11,11 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
-	"github.com/BlZvi/finops-dashboard/internal/core"
-	"github.com/BlZvi/finops-dashboard/internal/export"
-	awsprov "github.com/BlZvi/finops-dashboard/internal/providers/aws"
-	azprov "github.com/BlZvi/finops-dashboard/internal/providers/azure"
-	gcpprov "github.com/BlZvi/finops-dashboard/internal/providers/gcp"
+	"github.com/BlZvi/finops/internal/core"
+	"github.com/BlZvi/finops/internal/export"
+	awsprov "github.com/BlZvi/finops/internal/providers/aws"
+	azprov "github.com/BlZvi/finops/internal/providers/azure"
+	gcpprov "github.com/BlZvi/finops/internal/providers/gcp"
 )
 
 var contentTypes = map[string]string{"json": "application/json", "csv": "text/csv", "pdf": "application/pdf"}

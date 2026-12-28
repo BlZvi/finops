@@ -6,7 +6,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/BlZvi/finops-dashboard/internal/core"
+	"github.com/BlZvi/finops/internal/core"
 )
 
 func TestSavingsLifecycle(t *testing.T) {

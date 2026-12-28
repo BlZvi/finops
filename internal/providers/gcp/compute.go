@@ -12,7 +12,7 @@ import (
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/iterator"
 
-	"github.com/BlZvi/finops-dashboard/internal/core"
+	"github.com/BlZvi/finops/internal/core"
 )
 
 // GetComputeInstances retrieves all Compute Engine instances.

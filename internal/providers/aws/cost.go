@@ -10,7 +10,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/costexplorer"
 	"github.com/aws/aws-sdk-go-v2/service/costexplorer/types"
 
-	"github.com/BlZvi/finops-dashboard/internal/core"
+	"github.com/BlZvi/finops/internal/core"
 )
 
 // costPeriods returns the current and previous period. Ends are exclusive, as Cost Explorer

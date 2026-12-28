@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/BlZvi/finops-dashboard/internal/store"
+	"github.com/BlZvi/finops/internal/store"
 )
 
 type SourceStatus struct {

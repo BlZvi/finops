@@ -9,8 +9,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/BlZvi/finops-dashboard/internal/fleet"
-	"github.com/BlZvi/finops-dashboard/internal/prices"
+	"github.com/BlZvi/finops/internal/fleet"
+	"github.com/BlZvi/finops/internal/prices"
 )
 
 func pricesCmd() *cobra.Command {

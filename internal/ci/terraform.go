@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/BlZvi/finops-dashboard/internal/fleet"
+	"github.com/BlZvi/finops/internal/fleet"
 )
 
 // Only resource_changes describes both sides. In particular, planned_values,

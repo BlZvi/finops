@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/BlZvi/finops-dashboard/internal/fleet"
+	"github.com/BlZvi/finops/internal/fleet"
 )
 
 // WriteSnapshot publishes only complete snapshots. A reader never sees an

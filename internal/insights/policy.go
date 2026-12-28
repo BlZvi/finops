@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/BlZvi/finops-dashboard/internal/fleet"
+	"github.com/BlZvi/finops/internal/fleet"
 )
 
 // Policies can vary between accounts. Account entries replace the default

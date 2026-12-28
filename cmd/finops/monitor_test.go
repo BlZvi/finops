@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BlZvi/finops-dashboard/internal/allocation"
-	"github.com/BlZvi/finops-dashboard/internal/fleet"
-	"github.com/BlZvi/finops-dashboard/internal/insights"
+	"github.com/BlZvi/finops/internal/allocation"
+	"github.com/BlZvi/finops/internal/fleet"
+	"github.com/BlZvi/finops/internal/insights"
 )
 
 func readMonitor(t *testing.T, h http.Handler, path, body, login, secret string, code int) string {

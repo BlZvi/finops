@@ -8,13 +8,13 @@ import (
 
 	"github.com/robfig/cron/v3"
 
-	"github.com/BlZvi/finops-dashboard/internal/connect"
-	"github.com/BlZvi/finops-dashboard/internal/core"
-	"github.com/BlZvi/finops-dashboard/internal/notify"
-	awsprov "github.com/BlZvi/finops-dashboard/internal/providers/aws"
-	azprov "github.com/BlZvi/finops-dashboard/internal/providers/azure"
-	gcpprov "github.com/BlZvi/finops-dashboard/internal/providers/gcp"
-	"github.com/BlZvi/finops-dashboard/internal/store"
+	"github.com/BlZvi/finops/internal/connect"
+	"github.com/BlZvi/finops/internal/core"
+	"github.com/BlZvi/finops/internal/notify"
+	awsprov "github.com/BlZvi/finops/internal/providers/aws"
+	azprov "github.com/BlZvi/finops/internal/providers/azure"
+	gcpprov "github.com/BlZvi/finops/internal/providers/gcp"
+	"github.com/BlZvi/finops/internal/store"
 )
 
 // Engine applies rules.

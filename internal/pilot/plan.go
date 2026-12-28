@@ -13,10 +13,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/BlZvi/finops-dashboard/internal/connect"
-	"github.com/BlZvi/finops-dashboard/internal/fleet"
-	"github.com/BlZvi/finops-dashboard/internal/prices"
-	"github.com/BlZvi/finops-dashboard/internal/store"
+	"github.com/BlZvi/finops/internal/connect"
+	"github.com/BlZvi/finops/internal/fleet"
+	"github.com/BlZvi/finops/internal/prices"
+	"github.com/BlZvi/finops/internal/store"
 )
 
 // Target is safe to return in an operator's preflight. Keep credentials,

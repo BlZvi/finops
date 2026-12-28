@@ -8,7 +8,7 @@ terraform {
 resource "azurerm_role_definition" "reader" {
   name        = "FinOps Reader"
   scope       = var.scope
-  description = "Read costs, budgets and subscriptions for finops-dashboard."
+  description = "Read costs, budgets and subscriptions for finops."
   permissions {
     actions = [
       "Microsoft.CostManagement/query/action",

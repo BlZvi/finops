@@ -81,7 +81,7 @@ jobs:
         run: |
           set -euo pipefail
           version="git-${GITHUB_SHA:0:12}"
-          repository=finops-dashboard
+          repository=finops
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             if [[ ! "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)\.(0|[1-9][0-9]*))?$ ]]; then
               echo "Expected vX.Y.Z or vX.Y.Z-rc.N, -alpha.N or -beta.N" >&2

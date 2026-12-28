@@ -7,10 +7,10 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/BlZvi/finops-dashboard/internal/core"
-	"github.com/BlZvi/finops-dashboard/internal/providers/aws"
-	"github.com/BlZvi/finops-dashboard/internal/providers/azure"
-	"github.com/BlZvi/finops-dashboard/internal/providers/gcp"
+	"github.com/BlZvi/finops/internal/core"
+	"github.com/BlZvi/finops/internal/providers/aws"
+	"github.com/BlZvi/finops/internal/providers/azure"
+	"github.com/BlZvi/finops/internal/providers/gcp"
 )
 
 // CloudConfig contains configuration for a cloud provider.

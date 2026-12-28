@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/BlZvi/finops-dashboard/internal/fleet"
+	"github.com/BlZvi/finops/internal/fleet"
 )
 
 // Input values are percentages, one maximum per resource, metric and UTC hour.

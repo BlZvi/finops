@@ -10,8 +10,8 @@ import (
 	"cloud.google.com/go/compute/apiv1/computepb"
 	"google.golang.org/api/iterator"
 
-	"github.com/BlZvi/finops-dashboard/internal/core"
-	"github.com/BlZvi/finops-dashboard/internal/fleet"
+	"github.com/BlZvi/finops/internal/core"
+	"github.com/BlZvi/finops/internal/fleet"
 )
 
 func incompleteList(w *computepb.Warning, unreachable []string) bool {

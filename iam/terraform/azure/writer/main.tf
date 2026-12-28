@@ -8,7 +8,7 @@ terraform {
 resource "azurerm_role_definition" "writer" {
   name        = "FinOps Writer"
   scope       = var.scope
-  description = "Create/update/delete budgets and anomaly alerts for finops-dashboard."
+  description = "Create/update/delete budgets and anomaly alerts for finops."
   permissions {
     actions = [
       "Microsoft.Consumption/budgets/read",

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BlZvi/finops-dashboard/internal/store"
+	"github.com/BlZvi/finops/internal/store"
 )
 
 func TestScheduledReportIsSentOnce(t *testing.T) {

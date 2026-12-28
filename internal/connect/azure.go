@@ -12,8 +12,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 
-	"github.com/BlZvi/finops-dashboard/internal/core"
-	azprov "github.com/BlZvi/finops-dashboard/internal/providers/azure"
+	"github.com/BlZvi/finops/internal/core"
+	azprov "github.com/BlZvi/finops/internal/providers/azure"
 )
 
 const azureExchangeAudience = "api://AzureADTokenExchange"

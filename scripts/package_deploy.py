@@ -60,7 +60,7 @@ def add_text(tar, path, data):
 
 def package(image, output):
     if not re.fullmatch(r"[a-z0-9][a-z0-9./_-]*:[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}", image):
-        raise ValueError("Supply a tagged image, such as finops-dashboard:git-abcdef123456")
+        raise ValueError("Supply a tagged image, such as finops:git-abcdef123456")
     version = image.rsplit(":", 1)[1]
     if version == "latest":
         raise ValueError("Select an explicit release or build tag")

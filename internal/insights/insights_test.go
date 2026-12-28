@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BlZvi/finops-dashboard/internal/allocation"
-	"github.com/BlZvi/finops-dashboard/internal/fleet"
+	"github.com/BlZvi/finops/internal/allocation"
+	"github.com/BlZvi/finops/internal/fleet"
 )
 
 var base = time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)

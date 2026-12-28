@@ -10,8 +10,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/BlZvi/finops-dashboard/internal/commitments"
-	"github.com/BlZvi/finops-dashboard/internal/providers/aws"
+	"github.com/BlZvi/finops/internal/commitments"
+	"github.com/BlZvi/finops/internal/providers/aws"
 )
 
 func commitmentsCmd() *cobra.Command {

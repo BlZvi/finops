@@ -11,11 +11,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/BlZvi/finops-dashboard/internal/allocation"
-	"github.com/BlZvi/finops-dashboard/internal/dashboard"
-	"github.com/BlZvi/finops-dashboard/internal/fleet"
-	"github.com/BlZvi/finops-dashboard/internal/notify"
-	"github.com/BlZvi/finops-dashboard/internal/store"
+	"github.com/BlZvi/finops/internal/allocation"
+	"github.com/BlZvi/finops/internal/dashboard"
+	"github.com/BlZvi/finops/internal/fleet"
+	"github.com/BlZvi/finops/internal/notify"
+	"github.com/BlZvi/finops/internal/store"
 )
 
 func reportLoader(st *store.Store, worker string) dashboard.Loader {

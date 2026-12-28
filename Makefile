@@ -78,7 +78,7 @@ install: build
 
 ## docker-build: Build Docker image
 docker-build:
-	docker build -t finops-dashboard:$(VERSION) .
+	docker build -t finops:$(VERSION) .
 
 ## help: Show this help
 help:

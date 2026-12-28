@@ -139,10 +139,10 @@ func renderJSON(cloud, mode string, acts []string) (string, error) {
 		doc = map[string]any{"Version": "2012-10-17", "Statement": []any{stmt}}
 	case "azure":
 		doc = map[string]any{"Name": "FinOps " + strings.ToUpper(mode[:1]) + mode[1:], "IsCustom": true,
-			"Description": "finops-dashboard " + mode + " role", "Actions": acts, "NotActions": []string{}, "DataActions": []string{},
+			"Description": "finops " + mode + " role", "Actions": acts, "NotActions": []string{}, "DataActions": []string{},
 			"AssignableScopes": []string{"/subscriptions/<subscription-id>"}}
 	case "gcp":
-		doc = map[string]any{"title": "finops " + mode, "description": "finops-dashboard " + mode + " role",
+		doc = map[string]any{"title": "finops " + mode, "description": "finops " + mode + " role",
 			"stage": "GA", "includedPermissions": acts, "predefinedRolesOnResources": Roles(cloud, mode)}
 	}
 	b, err := json.MarshalIndent(doc, "", "  ")

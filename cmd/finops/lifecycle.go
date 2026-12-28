@@ -20,11 +20,11 @@ import (
 	"google.golang.org/api/impersonate"
 	"google.golang.org/api/option"
 
-	"github.com/BlZvi/finops-dashboard/internal/fleet"
-	"github.com/BlZvi/finops-dashboard/internal/notify"
-	"github.com/BlZvi/finops-dashboard/internal/providers/aws"
-	"github.com/BlZvi/finops-dashboard/internal/providers/azure"
-	"github.com/BlZvi/finops-dashboard/internal/providers/gcp"
+	"github.com/BlZvi/finops/internal/fleet"
+	"github.com/BlZvi/finops/internal/notify"
+	"github.com/BlZvi/finops/internal/providers/aws"
+	"github.com/BlZvi/finops/internal/providers/azure"
+	"github.com/BlZvi/finops/internal/providers/gcp"
 )
 
 // A one-resource operator command. Only the separately selected executor

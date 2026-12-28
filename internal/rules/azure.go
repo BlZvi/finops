@@ -11,7 +11,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/consumption/armconsumption"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/costmanagement/armcostmanagement/v2"
 
-	azprov "github.com/BlZvi/finops-dashboard/internal/providers/azure"
+	azprov "github.com/BlZvi/finops/internal/providers/azure"
 )
 
 type azureApplier struct {

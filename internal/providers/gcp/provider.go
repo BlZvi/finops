@@ -8,7 +8,7 @@ import (
 	"cloud.google.com/go/compute/metadata"
 	"google.golang.org/api/option"
 
-	"github.com/BlZvi/finops-dashboard/internal/core"
+	"github.com/BlZvi/finops/internal/core"
 )
 
 // Provider implements core.CloudProvider for GCP.

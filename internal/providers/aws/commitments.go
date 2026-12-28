@@ -11,7 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/costexplorer"
 	"github.com/aws/aws-sdk-go-v2/service/costexplorer/types"
 
-	"github.com/BlZvi/finops-dashboard/internal/commitments"
+	"github.com/BlZvi/finops/internal/commitments"
 )
 
 // CommitmentCoverage is an explicit, billed query, independent of allocation

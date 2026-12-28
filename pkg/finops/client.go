@@ -5,7 +5,7 @@
 //
 // Example usage:
 //
-//	import "github.com/BlZvi/finops-dashboard/pkg/finops"
+//	import "github.com/BlZvi/finops/pkg/finops"
 //
 //	func main() {
 //	    ctx := context.Background()
@@ -33,11 +33,11 @@ import (
 	"io"
 	"os"
 
-	"github.com/BlZvi/finops-dashboard/internal/core"
-	"github.com/BlZvi/finops-dashboard/internal/export"
-	"github.com/BlZvi/finops-dashboard/internal/providers/aws"
-	"github.com/BlZvi/finops-dashboard/internal/providers/azure"
-	"github.com/BlZvi/finops-dashboard/internal/providers/gcp"
+	"github.com/BlZvi/finops/internal/core"
+	"github.com/BlZvi/finops/internal/export"
+	"github.com/BlZvi/finops/internal/providers/aws"
+	"github.com/BlZvi/finops/internal/providers/azure"
+	"github.com/BlZvi/finops/internal/providers/gcp"
 )
 
 // Re-export core types for public API

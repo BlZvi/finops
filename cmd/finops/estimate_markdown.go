@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/BlZvi/finops-dashboard/internal/allocation"
-	"github.com/BlZvi/finops-dashboard/internal/core"
+	"github.com/BlZvi/finops/internal/allocation"
+	"github.com/BlZvi/finops/internal/core"
 )
 
 func cell(s string) string {

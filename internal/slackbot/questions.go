@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/BlZvi/finops-dashboard/internal/ai"
+	"github.com/BlZvi/finops/internal/ai"
 )
 
 // Slack exposes only parameterized cost summaries. Restrict both discovery and

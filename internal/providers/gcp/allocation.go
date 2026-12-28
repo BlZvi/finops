@@ -9,7 +9,7 @@ import (
 	"cloud.google.com/go/civil"
 	"google.golang.org/api/iterator"
 
-	"github.com/BlZvi/finops-dashboard/internal/core"
+	"github.com/BlZvi/finops/internal/core"
 )
 
 // Use scalar subqueries so repeated labels, tags and credits never multiply a

@@ -14,11 +14,11 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	"github.com/BlZvi/finops-dashboard/internal/connect"
-	"github.com/BlZvi/finops-dashboard/internal/core"
-	"github.com/BlZvi/finops-dashboard/internal/notify"
-	"github.com/BlZvi/finops-dashboard/internal/providers/gcp"
-	"github.com/BlZvi/finops-dashboard/internal/store"
+	"github.com/BlZvi/finops/internal/connect"
+	"github.com/BlZvi/finops/internal/core"
+	"github.com/BlZvi/finops/internal/notify"
+	"github.com/BlZvi/finops/internal/providers/gcp"
+	"github.com/BlZvi/finops/internal/store"
 )
 
 // Options controls a sync.

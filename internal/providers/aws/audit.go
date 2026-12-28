@@ -14,8 +14,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/rds"
 	rdstypes "github.com/aws/aws-sdk-go-v2/service/rds/types"
 
-	"github.com/BlZvi/finops-dashboard/internal/core"
-	"github.com/BlZvi/finops-dashboard/internal/fleet"
+	"github.com/BlZvi/finops/internal/core"
+	"github.com/BlZvi/finops/internal/fleet"
 )
 
 // RequiredTags defines the tags that should be present on all resources.

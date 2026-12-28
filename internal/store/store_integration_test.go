@@ -13,8 +13,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/BlZvi/finops-dashboard/internal/core"
-	"github.com/BlZvi/finops-dashboard/internal/secrets"
+	"github.com/BlZvi/finops/internal/core"
+	"github.com/BlZvi/finops/internal/secrets"
 )
 
 // Requires: docker compose -f deploy/docker-compose.yml up -d postgres

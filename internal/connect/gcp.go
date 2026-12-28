@@ -13,8 +13,8 @@ import (
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
 
-	"github.com/BlZvi/finops-dashboard/internal/core"
-	gcpprov "github.com/BlZvi/finops-dashboard/internal/providers/gcp"
+	"github.com/BlZvi/finops/internal/core"
+	gcpprov "github.com/BlZvi/finops/internal/providers/gcp"
 )
 
 func gcpOptions(ctx context.Context, s Spec, resolve Resolver, depth int) ([]option.ClientOption, error) {

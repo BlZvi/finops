@@ -9,7 +9,7 @@ import (
 
 	"github.com/slack-go/slack/slackevents"
 
-	"github.com/BlZvi/finops-dashboard/internal/ai"
+	"github.com/BlZvi/finops/internal/ai"
 )
 
 type testModel struct {

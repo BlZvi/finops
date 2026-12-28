@@ -9,8 +9,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/BlZvi/finops-dashboard/internal/secrets"
-	"github.com/BlZvi/finops-dashboard/internal/store"
+	"github.com/BlZvi/finops/internal/secrets"
+	"github.com/BlZvi/finops/internal/store"
 )
 
 type chanConfig struct {

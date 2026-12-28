@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BlZvi/finops-dashboard/internal/allocation"
-	"github.com/BlZvi/finops-dashboard/internal/core"
-	"github.com/BlZvi/finops-dashboard/internal/store"
+	"github.com/BlZvi/finops/internal/allocation"
+	"github.com/BlZvi/finops/internal/core"
+	"github.com/BlZvi/finops/internal/store"
 )
 
 var now = time.Date(2026, 6, 11, 8, 0, 0, 0, time.UTC)

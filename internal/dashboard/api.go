@@ -14,8 +14,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/BlZvi/finops-dashboard/internal/allocation"
-	"github.com/BlZvi/finops-dashboard/internal/fleet"
+	"github.com/BlZvi/finops/internal/allocation"
+	"github.com/BlZvi/finops/internal/fleet"
 )
 
 func respond(w http.ResponseWriter, value any) {

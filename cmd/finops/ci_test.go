@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/BlZvi/finops-dashboard/internal/ci"
+	"github.com/BlZvi/finops/internal/ci"
 )
 
 func TestCIPlanAndBudget(t *testing.T) {

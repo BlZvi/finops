@@ -13,7 +13,7 @@ import (
 
 	"google.golang.org/api/option"
 
-	"github.com/BlZvi/finops-dashboard/internal/core"
+	"github.com/BlZvi/finops/internal/core"
 )
 
 // fakeBigQuery answers table metadata and queries, and records the queries.

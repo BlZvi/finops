@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/BlZvi/finops-dashboard/internal/store"
+	"github.com/BlZvi/finops/internal/store"
 )
 
 func TestPlanSkipsAccountsWithoutWriteConnection(t *testing.T) {

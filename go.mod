@@ -1,4 +1,4 @@
-module github.com/BlZvi/finops-dashboard
+module github.com/BlZvi/finops
 
 go 1.27.5
 

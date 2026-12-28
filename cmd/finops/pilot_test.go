@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/BlZvi/finops-dashboard/config"
+	"github.com/BlZvi/finops/config"
 )
 
 func TestPilotExample(t *testing.T) {

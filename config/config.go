@@ -13,8 +13,8 @@ import (
 	"github.com/pelletier/go-toml/v2"
 	"gopkg.in/yaml.v3"
 
-	"github.com/BlZvi/finops-dashboard/internal/connect"
-	"github.com/BlZvi/finops-dashboard/internal/fleet"
+	"github.com/BlZvi/finops/internal/connect"
+	"github.com/BlZvi/finops/internal/fleet"
 )
 
 // AIConfig configures `finops ai`.

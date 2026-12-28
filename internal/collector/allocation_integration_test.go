@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BlZvi/finops-dashboard/internal/allocation"
-	"github.com/BlZvi/finops-dashboard/internal/connect"
-	"github.com/BlZvi/finops-dashboard/internal/core"
-	"github.com/BlZvi/finops-dashboard/internal/store"
+	"github.com/BlZvi/finops/internal/allocation"
+	"github.com/BlZvi/finops/internal/connect"
+	"github.com/BlZvi/finops/internal/core"
+	"github.com/BlZvi/finops/internal/store"
 )
 
 type allocationStub struct {

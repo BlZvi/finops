@@ -13,7 +13,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/consumption/armconsumption"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/costmanagement/armcostmanagement/v2"
 
-	"github.com/BlZvi/finops-dashboard/internal/core"
+	"github.com/BlZvi/finops/internal/core"
 )
 
 // parseUsage converts a QueryResult column/row set into CostRows. Columns are read by name.
@@ -110,7 +110,7 @@ func parseUsageDate(v any) (time.Time, error) {
 // usageNext follows a Cost Management NextLink; the SDK has no pager for Usage.
 func (p *Provider) usageNext(ctx context.Context, link string, def armcostmanagement.QueryDefinition) (armcostmanagement.QueryClientUsageResponse, error) {
 	var zero armcostmanagement.QueryClientUsageResponse
-	ac, err := arm.NewClient("finops-dashboard/azure", "v1.0.0", p.credential, p.clientOpts)
+	ac, err := arm.NewClient("finops/azure", "v1.0.0", p.credential, p.clientOpts)
 	if err != nil {
 		return zero, err
 	}

@@ -3,7 +3,7 @@ package aws
 import (
 	"testing"
 
-	"github.com/BlZvi/finops-dashboard/internal/core"
+	"github.com/BlZvi/finops/internal/core"
 )
 
 func TestCEMetricFollowsConfig(t *testing.T) {

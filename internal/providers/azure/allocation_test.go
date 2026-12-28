@@ -10,7 +10,7 @@ import (
 
 	cm "github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/costmanagement/armcostmanagement/v2"
 
-	"github.com/BlZvi/finops-dashboard/internal/core"
+	"github.com/BlZvi/finops/internal/core"
 )
 
 func TestAllocationMatchesResourceNotCost(t *testing.T) {

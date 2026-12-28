@@ -13,7 +13,7 @@ import (
 	"google.golang.org/genproto/googleapis/type/money"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
-	gcpprov "github.com/BlZvi/finops-dashboard/internal/providers/gcp"
+	gcpprov "github.com/BlZvi/finops/internal/providers/gcp"
 )
 
 type gcpApplier struct {

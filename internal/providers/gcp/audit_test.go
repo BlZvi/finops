@@ -10,7 +10,7 @@ import (
 
 	"google.golang.org/api/option"
 
-	"github.com/BlZvi/finops-dashboard/internal/core"
+	"github.com/BlZvi/finops/internal/core"
 )
 
 func TestAuditTellsFailureFromNothingFound(t *testing.T) {

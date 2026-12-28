@@ -9,7 +9,7 @@ Both options collect bills from multiple accounts. Inventory is optional. Everyo
 
 ## Load and check the kit
 
-Use the supplied `finops-deploy-*-linux-amd64.tar.gz` and matching `.sha256` file. The same pair is produced by [CI](https://github.com/BlZvi/finops-dashboard/actions/workflows/ci.yml) on main and attached to [tagged releases](https://github.com/BlZvi/finops-dashboard/releases). For a CI download, extract the outer artifact ZIP first. Use a fresh directory containing one pair. In a POSIX shell with Docker, run
+Use the supplied `finops-deploy-*-linux-amd64.tar.gz` and matching `.sha256` file. The same pair is produced by [CI](https://github.com/BlZvi/finops/actions/workflows/ci.yml) on main and attached to [tagged releases](https://github.com/BlZvi/finops/releases). For a CI download, extract the outer artifact ZIP first. Use a fresh directory containing one pair. In a POSIX shell with Docker, run
 
 ```sh
 sha256sum -c finops-deploy-*.tar.gz.sha256

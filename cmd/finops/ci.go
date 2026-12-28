@@ -8,9 +8,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/BlZvi/finops-dashboard/internal/ci"
-	"github.com/BlZvi/finops-dashboard/internal/fleet"
-	"github.com/BlZvi/finops-dashboard/internal/insights"
+	"github.com/BlZvi/finops/internal/ci"
+	"github.com/BlZvi/finops/internal/fleet"
+	"github.com/BlZvi/finops/internal/insights"
 )
 
 func ciCmd() *cobra.Command {

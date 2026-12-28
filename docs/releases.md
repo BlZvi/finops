@@ -6,11 +6,11 @@ The [CI workflow](../.github/workflows/ci.yml) builds and tests a Linux amd64 im
 | --- | --- |
 | Pull request to `main` | Tests and a disposable Compose deployment with outbound networking disabled for the services. No package is published. |
 | Push to `main` | After test, integration, lint and container checks, a downloadable `finops-deploy-<commit>` [Actions artifact](https://docs.github.com/en/actions/tutorials/store-and-share-data) retained for 14 days. The local image tag is `git-<12 hex characters>`. |
-| Approved version tag | The deployment kit, six GoReleaser CLI archives, checksums and `image-digest.txt` on GitHub Releases. The job loads the same image from the kit and pushes it to `ghcr.io/blzvi/finops-dashboard:<version>`. |
+| Approved version tag | The deployment kit, six GoReleaser CLI archives, checksums and `image-digest.txt` on GitHub Releases. The job loads the same image from the kit and pushes it to `ghcr.io/blzvi/finops:<version>`. |
 
-## Before the first release
+## Before a release
 
-For a public launch, confirm permission to distribute the code and review the history and files that will be visible. Check `git var GIT_AUTHOR_IDENT` and `git var GIT_COMMITTER_IDENT` in each new clone. If the public repository has a different path, update the module path, Go imports and project links before building.
+Check `git var GIT_AUTHOR_IDENT` and `git var GIT_COMMITTER_IDENT` in each new clone. Use a GitHub noreply address to keep your email private.
 
 Enable [private vulnerability reporting](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/configure-vulnerability-reporting/configuring-private-vulnerability-reporting-for-a-repository) on the public repository. Verify that the reporting option in [SECURITY.md](../SECURITY.md) works.
 
@@ -38,9 +38,9 @@ From the source root, with Docker Compose v2, Python 3.11+, the Go version in `g
 ```sh
 python3 scripts/notices.py --check
 go test ./...
-docker build --platform linux/amd64 --provenance=false --build-arg VERSION=local-test -t finops-dashboard:local-test .
-python3 scripts/test_production.py finops-dashboard:local-test
-python3 scripts/package_deploy.py finops-dashboard:local-test
+docker build --platform linux/amd64 --provenance=false --build-arg VERSION=local-test -t finops:local-test .
+python3 scripts/test_production.py finops:local-test
+python3 scripts/package_deploy.py finops:local-test
 goreleaser check
 goreleaser release --snapshot --skip=publish --parallelism 2
 ```

@@ -12,9 +12,9 @@ import (
 	"golang.org/x/oauth2"
 	"google.golang.org/api/option"
 
-	"github.com/BlZvi/finops-dashboard/internal/allocation"
-	"github.com/BlZvi/finops-dashboard/internal/core"
-	"github.com/BlZvi/finops-dashboard/internal/providers/gcp"
+	"github.com/BlZvi/finops/internal/allocation"
+	"github.com/BlZvi/finops/internal/core"
+	"github.com/BlZvi/finops/internal/providers/gcp"
 )
 
 // Only the local CLI opts into the active gcloud login. Keep the short-lived

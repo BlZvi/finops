@@ -3,7 +3,7 @@ package config
 import (
 	"testing"
 
-	"github.com/BlZvi/finops-dashboard/internal/connect"
+	"github.com/BlZvi/finops/internal/connect"
 )
 
 func TestAllocationExample(t *testing.T) {

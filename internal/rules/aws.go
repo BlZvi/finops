@@ -12,7 +12,7 @@ import (
 	cetypes "github.com/aws/aws-sdk-go-v2/service/costexplorer/types"
 	"github.com/aws/smithy-go"
 
-	awsprov "github.com/BlZvi/finops-dashboard/internal/providers/aws"
+	awsprov "github.com/BlZvi/finops/internal/providers/aws"
 )
 
 type awsApplier struct {

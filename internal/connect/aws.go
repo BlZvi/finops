@@ -15,8 +15,8 @@ import (
 	orgtypes "github.com/aws/aws-sdk-go-v2/service/organizations/types"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 
-	"github.com/BlZvi/finops-dashboard/internal/core"
-	awsprov "github.com/BlZvi/finops-dashboard/internal/providers/aws"
+	"github.com/BlZvi/finops/internal/core"
+	awsprov "github.com/BlZvi/finops/internal/providers/aws"
 )
 
 func awsRegion(s Spec) string {

@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/BlZvi/finops-dashboard/internal/notify"
+	"github.com/BlZvi/finops/internal/notify"
 )
 
 type captured struct {

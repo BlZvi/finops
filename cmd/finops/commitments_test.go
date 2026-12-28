@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BlZvi/finops-dashboard/internal/commitments"
+	"github.com/BlZvi/finops/internal/commitments"
 )
 
 func TestCommitmentsAzureCSV(t *testing.T) {

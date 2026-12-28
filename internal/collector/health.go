@@ -7,8 +7,8 @@ import (
 
 	"github.com/robfig/cron/v3"
 
-	"github.com/BlZvi/finops-dashboard/internal/notify"
-	"github.com/BlZvi/finops-dashboard/internal/store"
+	"github.com/BlZvi/finops/internal/notify"
+	"github.com/BlZvi/finops/internal/store"
 )
 
 const staleKeyPrefix = "stale:"

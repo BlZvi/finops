@@ -10,15 +10,15 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/BlZvi/finops-dashboard/config"
-	"github.com/BlZvi/finops-dashboard/internal/ai"
-	"github.com/BlZvi/finops-dashboard/internal/allocation"
-	"github.com/BlZvi/finops-dashboard/internal/fleet"
-	"github.com/BlZvi/finops-dashboard/internal/insights"
-	"github.com/BlZvi/finops-dashboard/internal/notify"
-	"github.com/BlZvi/finops-dashboard/internal/pilot"
-	"github.com/BlZvi/finops-dashboard/internal/slackbot"
-	"github.com/BlZvi/finops-dashboard/internal/store"
+	"github.com/BlZvi/finops/config"
+	"github.com/BlZvi/finops/internal/ai"
+	"github.com/BlZvi/finops/internal/allocation"
+	"github.com/BlZvi/finops/internal/fleet"
+	"github.com/BlZvi/finops/internal/insights"
+	"github.com/BlZvi/finops/internal/notify"
+	"github.com/BlZvi/finops/internal/pilot"
+	"github.com/BlZvi/finops/internal/slackbot"
+	"github.com/BlZvi/finops/internal/store"
 )
 
 func newSlackBot(cfg *config.Config, st *store.Store) (*slackbot.Bot, error) {

@@ -16,13 +16,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/BlZvi/finops-dashboard/internal/allocation"
-	"github.com/BlZvi/finops-dashboard/internal/commitments"
-	"github.com/BlZvi/finops-dashboard/internal/dashboard"
-	"github.com/BlZvi/finops-dashboard/internal/fleet"
-	"github.com/BlZvi/finops-dashboard/internal/insights"
-	"github.com/BlZvi/finops-dashboard/internal/pilot"
-	"github.com/BlZvi/finops-dashboard/internal/store"
+	"github.com/BlZvi/finops/internal/allocation"
+	"github.com/BlZvi/finops/internal/commitments"
+	"github.com/BlZvi/finops/internal/dashboard"
+	"github.com/BlZvi/finops/internal/fleet"
+	"github.com/BlZvi/finops/internal/insights"
+	"github.com/BlZvi/finops/internal/pilot"
+	"github.com/BlZvi/finops/internal/store"
 	"github.com/spf13/cobra"
 )
 

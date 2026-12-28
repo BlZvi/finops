@@ -12,12 +12,12 @@ import (
 	"github.com/spf13/cobra"
 	"google.golang.org/api/option"
 
-	"github.com/BlZvi/finops-dashboard/internal/fleet"
-	"github.com/BlZvi/finops-dashboard/internal/insights"
-	"github.com/BlZvi/finops-dashboard/internal/prices"
-	"github.com/BlZvi/finops-dashboard/internal/providers/aws"
-	"github.com/BlZvi/finops-dashboard/internal/providers/azure"
-	"github.com/BlZvi/finops-dashboard/internal/providers/gcp"
+	"github.com/BlZvi/finops/internal/fleet"
+	"github.com/BlZvi/finops/internal/insights"
+	"github.com/BlZvi/finops/internal/prices"
+	"github.com/BlZvi/finops/internal/providers/aws"
+	"github.com/BlZvi/finops/internal/providers/azure"
+	"github.com/BlZvi/finops/internal/providers/gcp"
 )
 
 func readJSON(path string, value any) error {

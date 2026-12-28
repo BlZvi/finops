@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BlZvi/finops-dashboard/internal/allocation"
+	"github.com/BlZvi/finops/internal/allocation"
 )
 
 func TestCSVHistoryAPI(t *testing.T) {

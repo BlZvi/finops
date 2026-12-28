@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/BlZvi/finops-dashboard/internal/secrets"
+	"github.com/BlZvi/finops/internal/secrets"
 )
 
 // RekeyAll re-encrypts every sealed secret (connections and notification channels) from oldKey

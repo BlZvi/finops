@@ -6,7 +6,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/BlZvi/finops-dashboard/internal/store"
+	"github.com/BlZvi/finops/internal/store"
 )
 
 // Period includes a comparison window of the same number of days or calendar

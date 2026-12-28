@@ -11,8 +11,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v5"
 
-	"github.com/BlZvi/finops-dashboard/internal/core"
-	"github.com/BlZvi/finops-dashboard/internal/fleet"
+	"github.com/BlZvi/finops/internal/core"
+	"github.com/BlZvi/finops/internal/fleet"
 )
 
 func (p *Provider) auditDisks(ctx context.Context, report *core.AuditReport) error {
@@ -69,7 +69,7 @@ type publicIP struct {
 // Use the existing ARM authentication, retry and transport policies. Never send
 // the bearer token to a different host or subscription on a continuation.
 func (p *Provider) auditIPs(ctx context.Context, report *core.AuditReport) error {
-	c, err := arm.NewClient("github.com/BlZvi/finops-dashboard", "v1.0.0", p.credential, p.clientOpts)
+	c, err := arm.NewClient("github.com/BlZvi/finops", "v1.0.0", p.credential, p.clientOpts)
 	if err != nil {
 		return err
 	}

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/BlZvi/finops-dashboard/internal/core"
+	"github.com/BlZvi/finops/internal/core"
 )
 
 func TestAuditGP2PreservesPeakPerformance(t *testing.T) {

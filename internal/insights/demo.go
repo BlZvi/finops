@@ -3,7 +3,7 @@ package insights
 import (
 	"time"
 
-	"github.com/BlZvi/finops-dashboard/internal/fleet"
+	"github.com/BlZvi/finops/internal/fleet"
 )
 
 // Demo supplies a consistent timeline only when the operator chooses

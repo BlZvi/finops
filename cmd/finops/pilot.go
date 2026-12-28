@@ -10,10 +10,10 @@ import (
 	"github.com/robfig/cron/v3"
 	"github.com/spf13/cobra"
 
-	"github.com/BlZvi/finops-dashboard/config"
-	"github.com/BlZvi/finops-dashboard/internal/collector"
-	"github.com/BlZvi/finops-dashboard/internal/pilot"
-	"github.com/BlZvi/finops-dashboard/internal/store"
+	"github.com/BlZvi/finops/config"
+	"github.com/BlZvi/finops/internal/collector"
+	"github.com/BlZvi/finops/internal/pilot"
+	"github.com/BlZvi/finops/internal/store"
 )
 
 func managedPlan(cfg *config.Config, worker string) (*pilot.Plan, error) {

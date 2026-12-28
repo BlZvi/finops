@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/BlZvi/finops-dashboard/internal/store"
+	"github.com/BlZvi/finops/internal/store"
 )
 
 // Load only returns active allocation connections. Never expose provider

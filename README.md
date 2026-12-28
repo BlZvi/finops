@@ -1,4 +1,4 @@
-# FinOps Dashboard
+# FinOps
 
 Track AWS, Azure and GCP spending by owner and project. Use a time-to-live (TTL) tag to estimate costs until a workload expires.
 
@@ -6,11 +6,11 @@ Track AWS, Azure and GCP spending by owner and project. Use a time-to-live (TTL)
 
 | Delivery | What to use |
 | --- | --- |
-| A tested build of `main` | Download the `finops-deploy-<commit>` artifact from the [successful CI run](https://github.com/BlZvi/finops-dashboard/actions/workflows/ci.yml). Retention is 14 days. |
-| Versioned release | Use the [GitHub release](https://github.com/BlZvi/finops-dashboard/releases) kit or the GHCR reference in `image-digest.txt`. Six standalone CLI archives and checksums are included as release assets. |
+| A tested build of `main` | Download the `finops-deploy-<commit>` artifact from the [successful CI run](https://github.com/BlZvi/finops/actions/workflows/ci.yml). Retention is 14 days. |
+| Versioned release | Use the [GitHub release](https://github.com/BlZvi/finops/releases) kit or the GHCR reference in `image-digest.txt`. Six standalone CLI archives and checksums are included as release assets. |
 | Local development | Use Go or build from the Dockerfile. The existing Grafana Compose files are separate from [the production dashboard](deploy/docker-compose.production.yml). |
 
-Maintainers can review [how releases work](docs/releases.md). The first published version requires an approved tag on a commit containing the release workflow.
+Maintainers can review [how releases work](docs/releases.md).
 
 ## Try it locally
 
@@ -197,8 +197,8 @@ The GCP command reads VM and disk metadata with the active local gcloud login. O
 ### From Source
 
 ```bash
-git clone https://github.com/BlZvi/finops-dashboard.git
-cd finops-dashboard
+git clone https://github.com/BlZvi/finops.git
+cd finops
 make build
 ./bin/finops --help
 ```
@@ -211,7 +211,7 @@ From a checkout of the dashboard version you want, run
 go install ./cmd/finops
 ```
 
-The original `v1.0.0` tag predates the dashboard. For a published version, use the CLI archive that matches your platform on the [releases page](https://github.com/BlZvi/finops-dashboard/releases).
+To install directly from GitHub, run `go install github.com/BlZvi/finops/cmd/finops@latest`. You can also download a prebuilt CLI from the [releases page](https://github.com/BlZvi/finops/releases) once a release is available.
 
 ## 📖 Usage
 
@@ -304,7 +304,7 @@ package main
 import (
     "context"
     "fmt"
-    "github.com/BlZvi/finops-dashboard/pkg/finops"
+    "github.com/BlZvi/finops/pkg/finops"
 )
 
 func main() {
@@ -340,14 +340,14 @@ func main() {
 
 ## 🔄 Temporal Integration
 
-Use the FinOps dashboard as Temporal workflow activities:
+Within this repository, a worker can use the internal Temporal activities. The following example assumes an initialized Temporal client named `client`.
 
 ```go
 package main
 
 import (
     "go.temporal.io/sdk/worker"
-    "github.com/BlZvi/finops-dashboard/internal/temporal"
+    "github.com/BlZvi/finops/internal/temporal"
 )
 
 func main() {
@@ -626,7 +626,7 @@ Required roles on the project:
 ## 📁 Project Structure
 
 ```
-finops-dashboard/
+finops/
 ├── cmd/finops/          # CLI entry point
 ├── internal/
 │   ├── core/            # Cloud-agnostic types & interfaces

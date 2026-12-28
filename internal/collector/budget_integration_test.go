@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BlZvi/finops-dashboard/internal/connect"
-	"github.com/BlZvi/finops-dashboard/internal/core"
-	"github.com/BlZvi/finops-dashboard/internal/notify"
-	"github.com/BlZvi/finops-dashboard/internal/store"
+	"github.com/BlZvi/finops/internal/connect"
+	"github.com/BlZvi/finops/internal/core"
+	"github.com/BlZvi/finops/internal/notify"
+	"github.com/BlZvi/finops/internal/store"
 )
 
 func openTest(t *testing.T) *store.Store {

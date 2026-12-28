@@ -13,15 +13,16 @@ import (
 	"github.com/google/uuid"
 	"gopkg.in/yaml.v3"
 
-	"github.com/BlZvi/finops-dashboard/internal/store"
+	"github.com/BlZvi/finops/internal/store"
 )
 
 // Kinds.
 const (
-	KindBudget        = "budget"
-	KindAnomalyMon    = "anomaly_monitor"
-	KindReportExport  = "report_export"
-	ManagedByTag      = "managed-by"
+	KindBudget       = "budget"
+	KindAnomalyMon   = "anomaly_monitor"
+	KindReportExport = "report_export"
+	ManagedByTag     = "managed-by"
+	// Keep this legacy value aligned with existing IAM conditions and deployed resources.
 	ManagedByValue    = "finops-dashboard"
 	StatusAppManaged  = "app_managed"
 	StatusApplied     = "applied"

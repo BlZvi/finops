@@ -36,12 +36,12 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/BlZvi/finops-dashboard/internal/core"
-	"github.com/BlZvi/finops-dashboard/internal/notify"
-	"github.com/BlZvi/finops-dashboard/internal/providers/aws"
-	"github.com/BlZvi/finops-dashboard/internal/providers/azure"
-	"github.com/BlZvi/finops-dashboard/internal/providers/gcp"
-	"github.com/BlZvi/finops-dashboard/internal/ui"
+	"github.com/BlZvi/finops/internal/core"
+	"github.com/BlZvi/finops/internal/notify"
+	"github.com/BlZvi/finops/internal/providers/aws"
+	"github.com/BlZvi/finops/internal/providers/azure"
+	"github.com/BlZvi/finops/internal/providers/gcp"
+	"github.com/BlZvi/finops/internal/ui"
 )
 
 // Version is set at build time via ldflags.

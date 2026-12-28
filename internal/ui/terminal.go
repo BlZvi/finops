@@ -8,7 +8,7 @@ import (
 
 	"github.com/pterm/pterm"
 
-	"github.com/BlZvi/finops-dashboard/internal/core"
+	"github.com/BlZvi/finops/internal/core"
 )
 
 // Version is set at build time.

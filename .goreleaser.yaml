@@ -1,7 +1,7 @@
 # GoReleaser config
 version: 2
 
-project_name: finops-dashboard
+project_name: finops
 
 builds:
   - id: finops

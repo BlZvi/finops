@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/BlZvi/finops-dashboard/internal/allocation"
+	"github.com/BlZvi/finops/internal/allocation"
 )
 
 // BillingFile accepts the normalized daily CSV or a FOCUS CSV with billed
